@@ -223,7 +223,7 @@ npm run lint   # tsc cho frontend + tsc -p tsconfig.worker.json cho Worker
 npm test       # node --test tests/*.test.ts
 ```
 
-Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node ≥ 22.6 tự bỏ kiểu TypeScript), không cần thêm framework. `tests/_resolve-ts.ts` giúp Node tìm file `.ts` khi import không ghi đuôi.
+Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node ≥ 22.18 tự bỏ kiểu TypeScript), không cần thêm framework. `tests/_resolve-ts.ts` giúp Node tìm file `.ts` khi import không ghi đuôi.
 
 | File | Kiểm |
 |---|---|
