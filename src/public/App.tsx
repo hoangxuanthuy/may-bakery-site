@@ -19,6 +19,10 @@ export function App() {
   const pick = (id: string) => {
     setBox(id);
     document.getElementById('dat-truoc')?.scrollIntoView({ behavior: smooth(), block: 'start' });
+    // Move keyboard and screen-reader focus with the scroll, onto the box just chosen.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLInputElement>(`#dat-truoc input[name="box"][value="${id}"]`)?.focus({ preventScroll: true }),
+    );
   };
 
   return (
