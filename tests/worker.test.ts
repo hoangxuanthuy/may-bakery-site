@@ -1,6 +1,7 @@
 import './_resolve-ts.ts';
-import { test, describe } from 'node:test';
+import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { Env } from '../worker/env.ts';
 
 const { default: app, isAdminPath } = await import('../worker/index.ts');
@@ -337,5 +338,141 @@ describe('worker: POST /api/preorders', () => {
     const stubs = makeEnv({ limiter: false, dbResults: [{ id: 1 }] });
     const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder)), stubs);
     assert.equal(res.status, 201);
+  });
+});
+
+describe('worker: admin API with a valid token', () => {
+  const ISSUER = 'https://bakery.cloudflareaccess.com';
+  const JWKS_URL = `${ISSUER}/cdn-cgi/access/certs`;
+  let privateKey: CryptoKey;
+  let jwksBody = '';
+  const realFetch = globalThis.fetch;
+
+  before(async () => {
+    const pair = await generateKeyPair('RS256', { extractable: true });
+    privateKey = pair.privateKey;
+    jwksBody = JSON.stringify({ keys: [{ ...(await exportJWK(pair.publicKey)), kid: 'k1', alg: 'RS256', use: 'sig' }] });
+    // The Worker fetches the JWKS over the network; answer that one URL locally.
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url === JWKS_URL) return new Response(jwksBody, { headers: { 'Content-Type': 'application/json' } });
+      return realFetch(input, init);
+    }) as typeof fetch;
+  });
+  after(() => {
+    globalThis.fetch = realFetch;
+  });
+
+  const token = (email = 'owner@example.com') =>
+    new SignJWT({ email })
+      .setProtectedHeader({ alg: 'RS256', kid: 'k1' })
+      .setIssuer(ISSUER)
+      .setAudience('aud-tag-123')
+      .setIssuedAt()
+      .setExpirationTime('5m')
+      .sign(privateKey);
+
+  const row = {
+    id: 7,
+    code: 'MAY-B2R7WC',
+    name: 'Nguyễn Thị Mây',
+    phone: '0901234567',
+    box: 'hop-sum-vay',
+    quantity: 2,
+    unit_price: 590_000,
+    pickup_date: '2027-01-25',
+    method: 'pickup',
+    address: null,
+    note: null,
+    status: 'new',
+    created_at: '2026-12-10T15:13:00.000Z',
+    updated_by: null,
+    updated_at: null,
+  };
+
+  /** makeEnv's DB only answers INSERT ... RETURNING; the admin routes also list with .all(). */
+  function adminEnv(updated: object | null = { ...row, status: 'done', updated_by: 'owner@example.com' }) {
+    const stubs = makeEnv();
+    const sql: string[] = [];
+    (stubs.env as unknown as { DB: unknown }).DB = {
+      prepare: (q: string) => {
+        sql.push(q);
+        return {
+          all: async () => ({ results: [row] }),
+          bind: (...args: unknown[]) => {
+            stubs.binds.push(args);
+            return { first: async () => updated };
+          },
+        };
+      },
+    };
+    return { stubs, sql };
+  }
+
+  const authed = async (init: RequestInit = {}, email?: string) => ({
+    ...init,
+    headers: { ...(init.headers as Record<string, string>), 'Cf-Access-Jwt-Assertion': await token(email) },
+  });
+
+  test('lists orders with the signed-in email as actor', async () => {
+    const { stubs } = adminEnv();
+    const { res } = await call('/api/admin/preorders', await authed(), stubs);
+    assert.equal(res.status, 200);
+    assertAdminHeaders(res);
+    const body = await json(res);
+    assert.equal(body.actor, 'owner@example.com');
+    assert.equal(body.preorders[0].code, 'MAY-B2R7WC');
+    assert.equal(body.preorders[0].unitPrice, 590_000);
+  });
+
+  test('answers an email outside the allow-list with 403', async () => {
+    const { stubs } = adminEnv();
+    const { res } = await call('/api/admin/preorders', await authed({}, 'staff@example.com'), stubs);
+    assert.equal(res.status, 403);
+    assertAdminHeaders(res);
+  });
+
+  test('exports CSV as an attachment named with the Vietnam date', async () => {
+    const { stubs } = adminEnv();
+    const { res } = await call('/api/admin/preorders.csv', await authed(), stubs);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('Content-Type') ?? '', /^text\/csv/);
+    assert.match(res.headers.get('Content-Disposition') ?? '', /^attachment; filename="don-dat-truoc-\d{4}-\d{2}-\d{2}\.csv"$/);
+    assert.match(await res.text(), /MAY-B2R7WC/);
+  });
+
+  test('changes a status and records the editor from the token, not the body', async () => {
+    const { stubs } = adminEnv();
+    const init = await authed(postJson('{"status":"done","updatedBy":"someone@example.org"}'));
+    const { res } = await call('/api/admin/preorders/7', { ...init, method: 'PATCH' }, stubs);
+    assert.equal(res.status, 200);
+    assert.equal((await json(res)).preorder.status, 'done');
+    const [status, actor, , id] = stubs.binds[0];
+    assert.deepEqual([status, actor, id], ['done', 'owner@example.com', 7]);
+  });
+
+  test('rejects an unknown status with 400', async () => {
+    const { stubs } = adminEnv();
+    const init = await authed(postJson('{"status":"shipped"}'));
+    const { res } = await call('/api/admin/preorders/7', { ...init, method: 'PATCH' }, stubs);
+    assert.equal(res.status, 400);
+    assert.equal(stubs.binds.length, 0);
+  });
+
+  for (const id of ['abc', '0', '1e3', '0x10', '01']) {
+    test(`answers PATCH with id "${id}" with 404 before touching the DB`, async () => {
+      const { stubs } = adminEnv();
+      const init = await authed(postJson('{"status":"done"}'));
+      const { res } = await call(`/api/admin/preorders/${id}`, { ...init, method: 'PATCH' }, stubs);
+      assert.equal(res.status, 404);
+      assert.equal(stubs.binds.length, 0);
+    });
+  }
+
+  test('answers PATCH for a missing order with 404', async () => {
+    const { stubs } = adminEnv(null);
+    const init = await authed(postJson('{"status":"done"}'));
+    const { res } = await call('/api/admin/preorders/999', { ...init, method: 'PATCH' }, stubs);
+    assert.equal(res.status, 404);
   });
 });
