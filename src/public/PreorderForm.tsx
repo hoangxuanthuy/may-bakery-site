@@ -331,7 +331,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
 }
 
 const inputClass =
-  'block w-full min-w-0 rounded-xl border-2 border-ink/15 bg-white px-4 py-3 text-[16px] text-ink placeholder:text-ink/40 focus:border-red focus:outline-none focus-visible:ring-4 focus-visible:ring-gold-soft aria-[invalid=true]:border-red aria-[invalid=true]:bg-red/5';
+  'block w-full min-w-0 rounded-xl border-2 border-ink/15 bg-white px-4 py-3 text-[16px] text-ink placeholder:text-ink/40 focus:border-red aria-[invalid=true]:border-red aria-[invalid=true]:bg-red/5';
 
 interface FieldProps {
   name: keyof FieldErrors;
