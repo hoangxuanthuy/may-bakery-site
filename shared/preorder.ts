@@ -1,5 +1,8 @@
 import { z } from 'zod';
 
+// No runtime code generation: the site's CSP has no 'unsafe-eval', and zod would otherwise probe for it.
+z.config({ jitless: true });
+
 /**
  * The pre-order contract, shared by the form (src/public) and the Worker (worker/index.ts):
  * one schema, so the page and the API can never disagree on what a valid order is.

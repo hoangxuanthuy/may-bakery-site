@@ -15,7 +15,7 @@ const STATUS_STYLE: Record<Status, string> = {
 };
 
 /** Orders still to work on come first, soonest pickup first; finished and cancelled ones sink. */
-const STATUS_ORDER: Record<Status, number> = { new: 0, confirmed: 1, done: 2, cancelled: 3 };
+const STATUS_ORDER: Record<Status, number> = { new: 0, confirmed: 0, done: 1, cancelled: 2 };
 
 const viDate = (iso: string) => iso.split('-').reverse().join('/');
 
@@ -34,7 +34,7 @@ const viTime = (iso: string) => {
 };
 
 const control =
-  'rounded-xl border-2 border-ink/15 bg-white focus:border-red focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-dark';
+  'rounded-xl border-2 border-ink/15 bg-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-dark';
 
 export function AdminApp() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
@@ -81,7 +81,7 @@ export function AdminApp() {
       if (res.ok && body.preorder) {
         const updated = body.preorder;
         setLoad((l) => (l.state === 'ready' ? { ...l, orders: l.orders.map((o) => (o.id === updated.id ? updated : o)) } : l));
-        setToast({ kind: 'ok', text: `Đã chuyển ${order.code} sang “${STATUS_LABEL[status]}”` });
+        setToast({ kind: 'ok', text: `${order.code}: ${STATUS_LABEL[status]}` });
       } else {
         setToast({ kind: 'error', text: body.error ?? 'Chưa lưu được, thử lại.' });
       }
@@ -141,7 +141,7 @@ export function AdminApp() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-4 py-6 sm:px-6">
+      <main className="mx-auto max-w-6xl px-4 pt-6 pb-24 sm:px-6">
         {load.state === 'loading' && <p className="py-16 text-center text-ink/70">Đang tải đơn…</p>}
 
         {load.state === 'denied' && (
@@ -238,7 +238,7 @@ export function AdminApp() {
                         </p>
                         <p className="mt-1 font-semibold">
                           {o.name} ·{' '}
-                          <a href={`tel:${o.phone}`} className="inline-flex min-h-11 items-center text-red-dark underline decoration-gold underline-offset-2 md:min-h-0">
+                          <a href={`tel:${o.phone}`} className="inline-flex min-h-11 items-center text-red-dark underline decoration-gold underline-offset-2">
                             {o.phone}
                           </a>
                         </p>
@@ -296,7 +296,7 @@ export function AdminApp() {
       {toast && (
         <p
           aria-hidden="true"
-          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-2xl px-5 py-2.5 text-center font-semibold shadow-lg ${
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full px-5 py-2.5 text-center text-sm font-semibold whitespace-nowrap shadow-lg sm:text-base ${
             toast.kind === 'ok' ? 'bg-jade text-white' : 'bg-red text-cream'
           }`}
         >

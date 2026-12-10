@@ -7,10 +7,14 @@ Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện tho
 - Bản chạy thật: `https://may-bakery-site.<subdomain>.workers.dev` (chưa deploy, xem [Tiến độ](#tiến-độ))
 - Ảnh: logo, hộp quà, cành đào là SVG tự vẽ trong `public/img/`. Ảnh chia sẻ `public/og-tiem-banh-may.png` (1200×630) được render từ `scripts/og-image.html` bằng `node scripts/make-og.mjs`. Font Be Vietnam Pro (SIL OFL) qua `@fontsource`.
 
-<!-- TODO: thêm ảnh chụp sau khi deploy
-![Trang Tết trên điện thoại 360px](docs/screenshots/landing-360.png)
-![Trang quản trị](docs/screenshots/admin-1440.png)
--->
+| Trang Tết trên điện thoại | Đặt trước thành công | Trang quản trị trên điện thoại |
+|---|---|---|
+| ![Trang Tết, màn đầu trên điện thoại 390px](docs/screenshots/landing-390.png) | ![Form đặt trước báo thành công với mã đơn MAY-XXXXXX](docs/screenshots/form-success-390.png) | ![Trang quản trị trên điện thoại 390px](docs/screenshots/admin-390.png) |
+
+![Trang Tết trên máy tính 1440px](docs/screenshots/landing-1440.png)
+![Trang quản trị trên máy tính 1440px: số hộp cần làm, lọc theo trạng thái, danh sách đơn](docs/screenshots/admin-1440.png)
+
+Ảnh trang quản trị dùng dữ liệu demo giả.
 
 ## Mục lục
 
