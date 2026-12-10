@@ -44,7 +44,7 @@ export function App() {
 
       <main>
         <section className="relative overflow-hidden" aria-labelledby="hero-title">
-          <img src="/img/canh-dao.svg" alt="" width="320" height="200" className="pointer-events-none absolute -top-2 right-0 hidden w-72 opacity-90 sm:block lg:w-96" />
+          <img src="/img/canh-dao.svg" alt="" width="320" height="200" className="pointer-events-none absolute -top-2 right-0 hidden w-72 opacity-90 sm:block lg:-top-6 lg:w-80" />
           <div className="relative mx-auto grid max-w-6xl gap-8 px-4 pt-10 pb-12 sm:px-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] lg:items-center lg:pt-16 lg:pb-20">
             <div>
               <p className="inline-flex items-center gap-2 rounded-full border border-gold bg-white/70 px-3 py-1 text-sm font-semibold text-red-dark">
@@ -105,9 +105,11 @@ export function App() {
                       className="h-auto w-full"
                     />
                     <div className="flex flex-1 flex-col p-5">
-                      <div className="flex items-start justify-between gap-3">
+                      <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
                         <div className="min-w-0">
-                          {featured && <p className="mb-1 text-xs font-bold tracking-wide text-red uppercase">Bán chạy nhất</p>}
+                          <p className={`mb-1 text-xs font-bold tracking-wide whitespace-nowrap text-red uppercase ${featured ? '' : 'invisible'}`} aria-hidden={!featured}>
+                            Bán chạy nhất
+                          </p>
                           <h3 className="text-xl font-bold text-red-dark">{b.name}</h3>
                         </div>
                         <span className={`shrink-0 rounded-full px-3 py-1 font-bold ${featured ? 'bg-red text-cream' : 'bg-gold text-ink'}`}>{formatVnd(b.price)}</span>

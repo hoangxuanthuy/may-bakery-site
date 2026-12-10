@@ -254,7 +254,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
 
       <fieldset data-field className="min-w-0">
         <legend className="mb-2 font-semibold text-ink">Cách nhận hàng</legend>
-        <div className="grid grid-cols-2 gap-2.5">
+        <div className="grid grid-cols-1 gap-2.5 min-[380px]:grid-cols-2">
           {(
             [
               ['pickup', 'Tự đến lấy', 'Tại tiệm, Kỳ Đồng'],
