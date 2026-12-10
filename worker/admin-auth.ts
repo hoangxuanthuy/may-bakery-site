@@ -1,5 +1,5 @@
 import type { MiddlewareHandler } from 'hono';
-import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose';
+import { createRemoteJWKSet, errors, jwtVerify, type JWTVerifyGetKey } from 'jose';
 import type { AppBindings, Env } from './env';
 
 /**
@@ -75,7 +75,11 @@ export async function checkAdmin(
       requiredClaims: ['exp'],
     });
     email = payload.email;
-  } catch {
+  } catch (err) {
+    // The key server failing (timeout, non-200, bad JSON, network) is our problem, not a bad login.
+    const keyServerDown =
+      !(err instanceof errors.JOSEError) || ['ERR_JWKS_TIMEOUT', 'ERR_JWKS_INVALID', 'ERR_JOSE_GENERIC'].includes(err.code);
+    if (keyServerDown) return { ok: false, status: 503, error: 'Chưa kiểm được đăng nhập lúc này, thử lại sau ít phút.' };
     return { ok: false, status: 401, error: 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.' };
   }
   if (typeof email !== 'string' || !email) {

@@ -1,7 +1,7 @@
 import './_resolve-ts.ts';
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
+import { SignJWT, createLocalJWKSet, errors, exportJWK, generateKeyPair, type JWTVerifyGetKey } from 'jose';
 import type { AuthConfig } from '../worker/admin-auth.ts';
 import type { Env } from '../worker/env.ts';
 
@@ -57,6 +57,22 @@ before(async () => {
 });
 
 describe('checkAdmin', () => {
+  test('returns 503, not 401, when the key server cannot be reached', async () => {
+    const down = () => async () => {
+      throw new TypeError('fetch failed');
+    };
+    const r = await checkAdmin(await sign(), config, down);
+    assert.deepEqual(r.ok ? null : r.status, 503);
+  });
+
+  test('returns 503 when the key server answers with an error page', async () => {
+    const broken = () => async () => {
+      throw new errors.JOSEError('Expected 200 OK from the JSON Web Key Set HTTP response');
+    };
+    const r = await checkAdmin(await sign(), config, broken);
+    assert.deepEqual(r.ok ? null : r.status, 503);
+  });
+
   test('returns 503 when there is no config, even with a token', async () => {
     const r = await checkAdmin(await sign(), null, keys);
     assert.deepEqual({ ok: r.ok, status: !r.ok && r.status }, { ok: false, status: 503 });
