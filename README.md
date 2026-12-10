@@ -4,7 +4,7 @@
 
 Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện thoại trước), form đặt trước hộp quà, và trang quản trị để chủ tiệm và quản lý xem, xử lý, xuất đơn. Toàn bộ chạy trên gói free của Cloudflare: **một Worker** phục vụ cả trang tĩnh lẫn API, dữ liệu ở **D1**, chống spam bằng **Rate Limiting binding**, `/admin` được bảo vệ bởi **Cloudflare Access + Keycloak** và Worker **tự verify JWT** của Access.
 
-Đây là project luyện tập theo đề bài microsite của team (3 milestone, xem [Tiến độ](#tiến-độ)). Theme đăng nhập Keycloak của tiệm nằm ở repo theme nội bộ của team.
+Đây là project luyện tập theo đề bài microsite của team (3 milestone, xem [Tiến độ](#tiến-độ)). Theme đăng nhập Keycloak của tiệm nằm ở repo theme nội bộ của team, ảnh chụp ở mục [M3](#tiến-độ).
 
 - Bản chạy thật: `https://may-bakery-site.<subdomain>.workers.dev` (chưa deploy, xem [Tiến độ](#tiến-độ))
 - Ảnh: logo, hộp quà, cành đào là SVG tự vẽ trong `public/img/`. Ảnh chia sẻ `public/og-tiem-banh-may.png` (1200×630) được render từ `scripts/og-image.html` bằng `node scripts/make-og.mjs`. Font Be Vietnam Pro (SIL OFL) qua `@fontsource`.
@@ -291,7 +291,11 @@ Cấu hình bắt buộc khi deploy: `workersDev: true`, `previewUrls: false`, `
 
 - [x] Theme `may-thuy-admin.v1` trong repo theme nội bộ, vi + en, điện thoại, câu báo sai mật khẩu theo giọng tiệm, đặt làm login theme của client (không đặt lên realm)
 - [x] Kiểm end-to-end theme với Keycloak local: đạt, kể cả email
-- [ ] Mở PR vào repo theme nội bộ kèm ảnh chụp
+- [x] Mở PR vào repo theme nội bộ kèm ảnh chụp
+
+| Trang đăng nhập trên máy tính | Đăng nhập sai, trên điện thoại |
+|---|---|
+| ![Trang đăng nhập Keycloak theme Tiệm bánh Mây: panel đỏ có cành hoa đào, form bên phải](docs/screenshots/login-theme-1440.png) | ![Báo sai mật khẩu ngay dưới ô mật khẩu, trên điện thoại 360px](docs/screenshots/login-theme-error-360.png) |
 
 Email theme của Keycloak chỉ đặt được theo realm, không theo client. Trong realm dùng chung như `training`, đổi email theme là đổi email của mọi app trong realm, nên theme email của tiệm chỉ nên bật khi realm thuộc riêng tiệm.
 
