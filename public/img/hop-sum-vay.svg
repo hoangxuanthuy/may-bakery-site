@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 360" width="480" height="360">
+  <rect width="480" height="360" fill="#FFF8EC"/>
+  <ellipse cx="240" cy="304" rx="180" ry="18" fill="#2A1A14" opacity=".08"/>
+  <path d="M96 150 L240 118 L384 150 L384 294 L240 318 L96 294 Z" fill="#B3261E"/>
+  <path d="M240 118 L384 150 L384 294 L240 318 Z" fill="#9C2019"/>
+  <path d="M84 144 L240 108 L396 144 L396 174 L240 210 L84 174 Z" fill="#C8352C" stroke="#E0A526" stroke-width="3"/>
+  <path d="M84 174 L240 210 L396 174" fill="none" stroke="#E0A526" stroke-width="3"/>
+  <path d="M120 200 L120 300 M360 200 L360 300" stroke="#E0A526" stroke-width="2" stroke-dasharray="2 6"/>
+  <g transform="translate(240 252)">
+    <rect x="-46" y="-34" width="92" height="68" rx="10" fill="#FFF8EC" stroke="#E0A526" stroke-width="3"/>
+    <text y="-4" text-anchor="middle" font-family="Be Vietnam Pro, sans-serif" font-weight="700" font-size="24" fill="#B3261E">Sum</text>
+    <text y="22" text-anchor="middle" font-family="Be Vietnam Pro, sans-serif" font-weight="700" font-size="24" fill="#B3261E">Vầy</text>
+  </g>
+  <path d="M240 108 C200 74 166 80 172 100 C178 118 218 114 240 108 C262 114 302 118 308 100 C314 80 280 74 240 108 Z" fill="#E0A526"/>
+  <circle cx="240" cy="107" r="10" fill="#7A1712"/>
+  <g fill="#F2A7B5"><circle cx="404" cy="96" r="9"/><circle cx="420" cy="116" r="6"/><circle cx="66" cy="110" r="7"/></g>
+</svg>

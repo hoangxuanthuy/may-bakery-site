@@ -1,0 +1,223 @@
+import { Hono } from 'hono';
+import { fieldErrorsFrom, preorderSchema, statusSchema, type Preorder } from '../shared/preorder';
+import { requireAdmin } from './admin-auth';
+import { preordersCsv } from './csv';
+import type { AppBindings } from './env';
+
+/**
+ * Tiệm bánh Mây: one Worker serves the Tết page, the order API and the admin.
+ *
+ *   /                      public page (static, dist/)
+ *   POST /api/preorders    a customer's pre-order, rate limited, stored in D1
+ *   /admin, /api/admin/*   owner and manager only (Cloudflare Access + JWT checked here too)
+ *
+ * `run_worker_first` sends every request through here before the static files, so the
+ * admin page itself is never served to someone the gate has not let through.
+ */
+
+const app = new Hono<AppBindings>();
+
+/** Largest order body we read. A real one is under 1 kB. */
+const MAX_BODY_BYTES = 8 * 1024;
+
+/**
+ * Whether a path belongs to the admin, the way an attacker might spell it: any case,
+ * %-encoded letters, doubled or trailing slashes. `/API/ADMIN/preorders` and
+ * `/api/%61dmin/preorders` are admin paths too.
+ */
+export function isAdminPath(rawPath: string): boolean {
+  let p = rawPath;
+  for (let i = 0; i < 3; i++) {
+    try {
+      const decoded = decodeURIComponent(p);
+      if (decoded === p) break;
+      p = decoded;
+    } catch {
+      break;
+    }
+  }
+  p = p.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+  return /^\/admin(\/|\.|$)/.test(p) || /^\/api\/admin(\/|\.|$)/.test(p);
+}
+
+const isLocalHost = (host: string) => host === 'localhost' || host === '127.0.0.1' || host === '[::1]' || host.endsWith('.localhost');
+
+app.use('*', async (c, next) => {
+  const url = new URL(c.req.url);
+  if (url.protocol === 'http:' && !isLocalHost(url.hostname)) {
+    url.protocol = 'https:';
+    return c.redirect(url.toString(), 301);
+  }
+  const admin = isAdminPath(url.pathname);
+  if (admin) {
+    // Before anything else, whatever the route: an admin path needs a valid admin.
+    const gate = await requireAdmin(c, async () => {});
+    if (gate) {
+      applySecurityHeaders(gate.headers, true);
+      return gate;
+    }
+  }
+  await next();
+  c.res = new Response(c.res.body, c.res); // asset responses have immutable headers
+  applySecurityHeaders(c.res.headers, admin);
+});
+
+function applySecurityHeaders(h: Headers, admin: boolean) {
+  h.set('X-Content-Type-Options', 'nosniff');
+  h.set('Referrer-Policy', 'strict-origin-when-cross-origin');
+  h.set('X-Frame-Options', 'DENY');
+  h.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+  if (admin) {
+    h.set('Cache-Control', 'no-store');
+    h.set('X-Robots-Tag', 'noindex, nofollow');
+  }
+}
+
+// ---- Public ----
+
+/** Six letters/digits from the crypto RNG: not guessable, not derived from the row id. */
+function orderCode(): string {
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const out: string[] = [];
+  const bytes = new Uint8Array(12);
+  while (out.length < 6) {
+    crypto.getRandomValues(bytes);
+    for (const b of bytes) {
+      if (b < 252 && out.length < 6) out.push(alphabet[b % 36]); // 252 = 7 * 36, no modulo bias
+    }
+  }
+  return `MAY-${out.join('')}`;
+}
+
+async function readJson(req: Request): Promise<{ body: unknown } | { status: 400 | 413; error: string }> {
+  const declared = Number(req.headers.get('content-length') ?? '0');
+  if (declared > MAX_BODY_BYTES) return { status: 413, error: 'Dữ liệu gửi lên quá lớn.' };
+  const buf = await req.arrayBuffer().catch(() => null);
+  if (!buf) return { status: 400, error: 'Không đọc được dữ liệu gửi lên.' };
+  if (buf.byteLength > MAX_BODY_BYTES) return { status: 413, error: 'Dữ liệu gửi lên quá lớn.' };
+  try {
+    return { body: JSON.parse(new TextDecoder().decode(buf)) };
+  } catch {
+    return { status: 400, error: 'Dữ liệu gửi lên không phải JSON hợp lệ.' };
+  }
+}
+
+app.post('/api/preorders', async (c) => {
+  // Count the attempt before looking at it: a flood of junk must hit the limit too.
+  if (c.env.PREORDER_LIMITER) {
+    const ip = c.req.header('cf-connecting-ip') ?? 'local';
+    const { success } = await c.env.PREORDER_LIMITER.limit({ key: ip });
+    if (!success) return c.json({ error: 'Bạn gửi hơi nhanh, vui lòng đợi một phút rồi thử lại.' }, 429);
+  }
+  const read = await readJson(c.req.raw);
+  if ('status' in read) return c.json({ error: read.error }, read.status);
+  const parsed = preorderSchema.safeParse(read.body);
+  if (!parsed.success) {
+    return c.json({ error: 'Vui lòng kiểm tra lại các ô được đánh dấu.', fieldErrors: fieldErrorsFrom(parsed.error) }, 400);
+  }
+  const d = parsed.data;
+  const createdAt = new Date().toISOString();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const code = orderCode();
+    try {
+      const row = await c.env.DB.prepare(
+        `INSERT INTO preorders (code, name, phone, box, quantity, pickup_date, method, address, note, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?) RETURNING id`,
+      )
+        .bind(code, d.name, d.phone, d.box, d.quantity, d.pickupDate, d.method, d.address, d.note, createdAt)
+        .first<{ id: number }>();
+      return c.json({ id: row!.id, code, createdAt }, 201);
+    } catch (err) {
+      if (!String(err).includes('UNIQUE')) throw err; // code collision: draw again
+    }
+  }
+  throw new Error('could not draw a unique order code');
+});
+
+// ---- Admin (the gate above has already checked the token) ----
+
+interface Row {
+  id: number;
+  code: string;
+  name: string;
+  phone: string;
+  box: string;
+  quantity: number;
+  pickup_date: string;
+  method: string;
+  address: string | null;
+  note: string | null;
+  status: string;
+  created_at: string;
+  updated_by: string | null;
+  updated_at: string | null;
+}
+
+const toPreorder = (r: Row): Preorder =>
+  ({
+    id: r.id,
+    code: r.code,
+    name: r.name,
+    phone: r.phone,
+    box: r.box,
+    quantity: r.quantity,
+    pickupDate: r.pickup_date,
+    method: r.method,
+    address: r.address,
+    note: r.note,
+    status: r.status,
+    createdAt: r.created_at,
+    updatedBy: r.updated_by,
+    updatedAt: r.updated_at,
+  }) as Preorder;
+
+const admin = new Hono<AppBindings>();
+admin.use('*', requireAdmin); // the router's own check, in case the global gate ever changes
+
+async function allPreorders(db: D1Database): Promise<Preorder[]> {
+  const { results } = await db.prepare('SELECT * FROM preorders ORDER BY id DESC LIMIT 5000').all<Row>();
+  return results.map(toPreorder);
+}
+
+admin.get('/preorders', async (c) => c.json({ preorders: await allPreorders(c.env.DB), actor: c.get('actor') }));
+
+admin.get('/preorders.csv', async (c) => {
+  const day = new Date().toISOString().slice(0, 10);
+  return c.body(preordersCsv(await allPreorders(c.env.DB)), 200, {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="don-dat-truoc-${day}.csv"`,
+  });
+});
+
+admin.patch('/preorders/:id', async (c) => {
+  const id = Number(c.req.param('id'));
+  if (!Number.isSafeInteger(id) || id < 1) return c.json({ error: 'Không tìm thấy đơn.' }, 404);
+  const read = await readJson(c.req.raw);
+  if ('status' in read) return c.json({ error: read.error }, read.status);
+  const parsed = statusSchema.safeParse(read.body);
+  if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+  const row = await c.env.DB.prepare(
+    'UPDATE preorders SET status = ?, updated_by = ?, updated_at = ? WHERE id = ? RETURNING *',
+  )
+    .bind(parsed.data.status, c.get('actor'), new Date().toISOString(), id)
+    .first<Row>();
+  if (!row) return c.json({ error: 'Không tìm thấy đơn.' }, 404);
+  return c.json({ preorder: toPreorder(row) });
+});
+
+admin.all('*', (c) => c.json({ error: 'Không tìm thấy.' }, 404));
+
+app.route('/api/admin', admin);
+app.all('/api/*', (c) => c.json({ error: 'Không tìm thấy.' }, 404));
+
+// /admin and /admin/ both serve the admin page (dist/admin/index.html).
+app.get('/admin', (c) => c.env.ASSETS.fetch(new Request(new URL('/admin/', c.req.url), c.req.raw)));
+app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+app.onError((err, c) => {
+  // Never log bodies or tokens: they hold customers' phone numbers and addresses.
+  console.error('unhandled', c.req.method, c.req.path, err instanceof Error ? err.message : String(err));
+  return c.json({ error: 'Có lỗi xảy ra, vui lòng thử lại.' }, 500);
+});
+
+export default app;

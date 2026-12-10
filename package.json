@@ -1,0 +1,40 @@
+{
+  "name": "may-bakery-site",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.6.0"
+  },
+  "scripts": {
+    "dev:frontend": "vite --port 5173",
+    "dev:worker": "mkdir -p dist && wrangler dev --port 8787",
+    "build": "vite build",
+    "lint": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "db:migrate:local": "wrangler d1 migrations apply may-bakery-db --local",
+    "db:migrate:remote": "wrangler d1 migrations apply may-bakery-db --remote",
+    "deploy": "npm run build && cf deploy",
+    "deploy:dry-run": "npm run build && cf deploy --dry-run"
+  },
+  "dependencies": {
+    "@fontsource/be-vietnam-pro": "^5.3.1",
+    "hono": "^4.13.24",
+    "jose": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261208.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "cf": "^1.0.0",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.2",
+    "wrangler": "^4.173.0"
+  }
+}
