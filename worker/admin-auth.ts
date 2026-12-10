@@ -72,6 +72,7 @@ export async function checkAdmin(
       issuer: config.issuer,
       audience: config.audience,
       algorithms: ['RS256'],
+      requiredClaims: ['exp'],
     });
     email = payload.email;
   } catch {

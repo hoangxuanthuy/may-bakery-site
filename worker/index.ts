@@ -28,13 +28,17 @@ const MAX_BODY_BYTES = 8 * 1024;
 export function isAdminPath(rawPath: string): boolean {
   let p = rawPath;
   for (let i = 0; i < 3; i++) {
-    try {
-      const decoded = decodeURIComponent(p);
-      if (decoded === p) break;
-      p = decoded;
-    } catch {
-      break;
-    }
+    // Decode each run of %XX on its own: one broken escape (`/%61dmin/%ZZ`) must not
+    // leave the rest of the path encoded and slip past the gate.
+    const decoded = p.replace(/(?:%[0-9a-f]{2})+/gi, (run) => {
+      try {
+        return decodeURIComponent(run);
+      } catch {
+        return run.replace(/%([0-7][0-9a-f])/gi, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)));
+      }
+    });
+    if (decoded === p) break;
+    p = decoded;
   }
   p = p.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
   return /^\/admin(\/|\.|$)/.test(p) || /^\/api\/admin(\/|\.|$)/.test(p);
@@ -46,7 +50,9 @@ app.use('*', async (c, next) => {
   const url = new URL(c.req.url);
   if (url.protocol === 'http:' && !isLocalHost(url.hostname)) {
     url.protocol = 'https:';
-    return c.redirect(url.toString(), 301);
+    // 308 keeps the method and body; a 301 would turn a POST into a GET.
+    const safe = c.req.method === 'GET' || c.req.method === 'HEAD';
+    return c.redirect(url.toString(), safe ? 301 : 308);
   }
   const admin = isAdminPath(url.pathname);
   if (admin) {
