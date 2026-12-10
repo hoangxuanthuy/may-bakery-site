@@ -1,10 +1,14 @@
-/* Tết palette: cream paper, cinnabar ink, gold trim, peach blossom. Shared with the Keycloak theme. */
+/* Tết lacquer palette: cream paper, cinnabar and lacquer red, gold leaf, peach blossom. Shared with the Keycloak theme. */
 @import '@fontsource/be-vietnam-pro/vietnamese-400.css';
 @import '@fontsource/be-vietnam-pro/vietnamese-600.css';
 @import '@fontsource/be-vietnam-pro/vietnamese-700.css';
 @import '@fontsource/be-vietnam-pro/latin-400.css';
 @import '@fontsource/be-vietnam-pro/latin-600.css';
 @import '@fontsource/be-vietnam-pro/latin-700.css';
+@import '@fontsource/playfair-display/vietnamese-700.css';
+@import '@fontsource/playfair-display/latin-700.css';
+@import '@fontsource/playfair-display/vietnamese-700-italic.css';
+@import '@fontsource/playfair-display/latin-700-italic.css';
 @import 'tailwindcss';
 
 :root {
@@ -16,6 +20,11 @@
   --may-gold-soft: #f7e3a3;
   --may-peach: #f2a7b5;
   --may-jade: #1f6e52;
+  --may-paper: #f6ead3;
+  --may-lacquer: #5c0e0a;
+  --may-gold-bright: #f2c14e;
+    /* Auspicious clouds in gold line, staggered so the tile does not read as a grid. */
+  --may-clouds: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='150' viewBox='0 0 220 150'%3E%3Cg fill='none' stroke='%23f2c14e' stroke-opacity='.075' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M8 40c0-7 6-12 13-11 2-7 11-10 17-5 5-5 14-3 16 4 6 0 10 5 9 10-1 4-4 6-8 6H14c-4 0-6-2-6-4z'/%3E%3Cpath d='M30 33c0-3 3-5 5-4s2 4 0 5M45 31c2-2 5-1 5 2'/%3E%3Cg transform='translate(110 74) scale(1.25)'%3E%3Cpath d='M8 40c0-7 6-12 13-11 2-7 11-10 17-5 5-5 14-3 16 4 6 0 10 5 9 10-1 4-4 6-8 6H14c-4 0-6-2-6-4z'/%3E%3Cpath d='M30 33c0-3 3-5 5-4s2 4 0 5M45 31c2-2 5-1 5 2'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
 }
 
 @theme inline {
@@ -27,10 +36,16 @@
   --color-gold-soft: var(--may-gold-soft);
   --color-peach: var(--may-peach);
   --color-jade: var(--may-jade);
+  --color-paper: var(--may-paper);
+  --color-lacquer: var(--may-lacquer);
+  --color-gold-bright: var(--may-gold-bright);
   --font-sans: 'Be Vietnam Pro', system-ui, sans-serif;
+  --font-display: 'Playfair Display', Georgia, 'Times New Roman', serif;
 }
 
 html {
+  /* Keep fields that scroll into view clear of the sticky header and the phone order bar. */
+  scroll-padding: 84px 0 104px;
   background: var(--may-cream);
   color: var(--may-ink);
   font-family: var(--font-sans);
@@ -38,8 +53,92 @@ html {
   scroll-behavior: smooth;
 }
 body { margin: 0; overflow-wrap: anywhere; }
+/* Native select with the platform arrow replaced by a red chevron. */
+.select-chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%237a1712' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.9rem center;
+  background-size: 12px 8px;
+}
+/* Playfair's old-style figures make 350.000đ read as 350.oood; prices need lining figures. */
+.font-display { font-variant-numeric: lining-nums; }
 @layer base {
   :focus-visible { outline: 3px solid var(--may-red-dark); outline-offset: 2px; }
   header :focus-visible, footer :focus-visible { outline-color: var(--may-cream); }
 }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+
+/* Lacquer surface: deep red with a soft light from above and a faint gold cloud pattern. */
+.lacquer {
+  background-color: var(--may-lacquer);
+  background-image:
+    radial-gradient(120% 80% at 70% 0%, rgb(179 38 30 / 0.75), transparent 60%),
+    radial-gradient(80% 60% at 0% 100%, rgb(122 23 18 / 0.9), transparent 70%),
+    var(--may-clouds);
+  background-size: auto, auto, 220px 150px;
+}
+.lacquer-pattern-faint { position: relative; isolation: isolate; }
+.lacquer-pattern-faint::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--may-clouds);
+  background-size: 220px 150px;
+  pointer-events: none;
+}
+/* Warm paper with a barely visible fibre texture. */
+.paper {
+  background-color: var(--may-cream);
+  background-image:
+    radial-gradient(rgb(176 122 18 / 0.07) 1px, transparent 1px),
+    radial-gradient(rgb(122 23 18 / 0.04) 1px, transparent 1px);
+  background-size: 22px 22px, 37px 37px;
+  background-position: 0 0, 11px 7px;
+}
+.gold-text {
+  background: linear-gradient(100deg, #f7e3a3 0%, #f2c14e 35%, #fff3c4 50%, #e0a526 65%, #f2c14e 100%);
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: may-shimmer 7s ease-in-out infinite;
+}
+@keyframes may-shimmer { 0%, 100% { background-position: 100% 0; } 50% { background-position: 0 0; } }
+
+/* Gift box lid: lifts on hover/focus of its card, or when the card is toggled open. */
+.giftbox-lid, .giftbox-goods { transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); transform-box: view-box; }
+.giftbox[data-open='true'] .giftbox-lid { transform: translate(-6px, -64px) rotate(-7deg); }
+.giftbox[data-open='true'] .giftbox-goods { transform: translateY(-10px); }
+.giftbox-float .giftbox-lid { animation: may-lid 5s ease-in-out infinite; }
+@keyframes may-lid {
+  0%, 18%, 100% { transform: none; }
+  32%, 78% { transform: translate(-6px, -64px) rotate(-7deg); }
+}
+.giftbox-float .giftbox-goods { animation: may-goods 5s ease-in-out infinite; }
+@keyframes may-goods { 0%, 18%, 100% { transform: none; } 32%, 78% { transform: translateY(-10px); } }
+
+/* Falling apricot-blossom petals in the hero. */
+.petal {
+  position: absolute;
+  top: -24px;
+  width: 14px;
+  height: 14px;
+  border-radius: 14px 0 14px 0;
+  background: linear-gradient(135deg, #ffe08a, #f2c14e);
+  opacity: 0.85;
+  animation: may-fall linear infinite;
+  pointer-events: none;
+}
+@keyframes may-fall {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); opacity: 0; }
+  10% { opacity: 0.9; }
+  100% { transform: translate3d(-60px, 640px, 0) rotate(540deg); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .petal { display: none; }
+  .gold-text, .giftbox-float .giftbox-lid, .giftbox-float .giftbox-goods { animation: none; }
+  .giftbox-lid, .giftbox-goods { transition: none; }
+}
