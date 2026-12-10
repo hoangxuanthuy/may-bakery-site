@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { BOXES, boxById, deniedTitle, formatViDate, formatVnd, METHOD_LABEL, STATUS_LABEL, STATUSES, type Preorder, type Status } from '../../shared/preorder';
+import { GiftBox, type Variant } from '../public/art';
 
 type Load =
   | { state: 'loading' }
@@ -7,11 +8,12 @@ type Load =
   | { state: 'error'; message: string }
   | { state: 'ready'; orders: Preorder[]; actor: string };
 
+/** One filled badge per status: gold = waiting for a call, red = confirmed, green = handed over, grey = cancelled. */
 const STATUS_STYLE: Record<Status, string> = {
-  new: 'bg-gold-soft text-ink border-gold',
-  confirmed: 'bg-white text-red-dark border-red',
-  done: 'bg-jade/10 text-jade border-jade',
-  cancelled: 'bg-ink/5 text-ink/75 border-ink/20',
+  new: 'bg-gold-soft text-lacquer',
+  confirmed: 'bg-red text-cream',
+  done: 'bg-jade text-cream',
+  cancelled: 'bg-ink/10 text-ink/75',
 };
 
 /** Orders still to work on come first, soonest pickup first; finished and cancelled ones sink. */
@@ -134,23 +136,25 @@ export function AdminApp() {
   };
 
   return (
-    <div className="min-h-dvh">
-      <header className="bg-red text-cream shadow-[0_2px_0_var(--may-gold)]">
-        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-4 py-2 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5">
+    <div className="paper min-h-dvh">
+      <header className="lacquer border-b-2 border-gold text-cream">
+        <div className="mx-auto flex min-h-16 max-w-6xl items-center justify-between gap-x-3 px-4 py-2 sm:gap-x-4 sm:px-6">
+          <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <img src="/img/logo-may.svg" alt="" width="36" height="36" className="size-9 shrink-0" />
             <div className="min-w-0">
-              <p className="truncate font-bold">Tiệm bánh Mây · Quản lý đơn</p>
-              {load.state === 'ready' && <p className="truncate text-xs text-gold-soft">Đang đăng nhập: {load.actor}</p>}
+              <p className="truncate font-display text-lg font-bold">
+                <span className="hidden sm:inline">Tiệm bánh Mây · </span>Quản lý đơn
+              </p>
+              {load.state === 'ready' && <p className="truncate text-xs text-gold-bright max-sm:hidden">Đang đăng nhập: {load.actor}</p>}
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-2">
             {load.state === 'ready' && (
-              <a href="/api/admin/preorders.csv" className="inline-flex min-h-11 items-center rounded-full bg-cream px-4 text-sm font-bold text-red-dark hover:bg-gold-soft">
-                Xuất CSV
+              <a href="/api/admin/preorders.csv" className="inline-flex min-h-11 items-center rounded-full bg-gold-bright px-3 text-sm font-bold text-lacquer hover:bg-gold-soft sm:px-4">
+                <span className="hidden sm:inline">Xuất&nbsp;</span>CSV
               </a>
             )}
-            <a href="/cdn-cgi/access/logout" className="inline-flex min-h-11 items-center rounded-full border border-cream/60 px-4 text-sm font-semibold hover:bg-red-dark">
+            <a href="/cdn-cgi/access/logout" className="inline-flex min-h-11 items-center rounded-full border border-cream/60 px-3 text-sm font-semibold whitespace-nowrap hover:bg-black/20 sm:px-4">
               Đăng xuất
             </a>
           </div>
@@ -186,20 +190,23 @@ export function AdminApp() {
           <>
             <section aria-label="Số hộp cần chuẩn bị (đơn mới và đã xác nhận)" className="grid grid-cols-3 gap-2 sm:gap-3">
               {BOXES.map((b) => (
-                <div key={b.id} className="min-w-0 rounded-2xl border-2 border-gold/70 bg-white px-3 py-2 sm:px-4 sm:py-3">
-                  <p className="truncate text-xs text-ink/75 sm:text-sm">
-                    <span className="hidden sm:inline">Cần làm · </span>
-                    {b.name.replace('Hộp ', '')}
-                  </p>
-                  <p className="text-xl font-bold text-red-dark sm:text-2xl">
-                    {boxesToMake.get(b.id) ?? 0} <span className="text-sm font-semibold sm:text-base">hộp</span>
-                  </p>
+                <div key={b.id} className="flex min-w-0 flex-col items-start gap-1 rounded-2xl sm:flex-row sm:items-center sm:gap-3 border-2 border-gold/70 bg-white px-3 py-2 sm:px-4 sm:py-3">
+                  <GiftBox variant={b.id as Variant} className="h-auto w-10 shrink-0 sm:w-16" />
+                  <div className="min-w-0">
+                    <p className="truncate text-xs text-ink/75 sm:text-sm">
+                      <span className="hidden sm:inline">Cần làm · </span>
+                      {b.name.replace('Hộp ', '')}
+                    </p>
+                    <p className="font-display text-xl font-bold text-red-dark sm:text-2xl">
+                      {boxesToMake.get(b.id) ?? 0} <span className="font-sans text-sm font-semibold sm:text-base">hộp</span>
+                    </p>
+                  </div>
                 </div>
               ))}
             </section>
 
             <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div role="group" aria-label="Lọc theo trạng thái" className="-m-1 flex flex-wrap gap-2 p-1">
+              <div role="group" aria-label="Lọc theo trạng thái" className="-mx-4 flex gap-2 overflow-x-auto px-4 py-1 [mask-image:linear-gradient(90deg,#000_85%,transparent)] [scrollbar-width:none] sm:mx-0 sm:flex-wrap sm:px-1 sm:[mask-image:none]">
                 {(['all', ...STATUSES] as const).map((s) => (
                   <button
                     key={s}
@@ -250,7 +257,7 @@ export function AdminApp() {
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-red-dark">{o.code}</span>
-                          <span className={`rounded-full border px-2 py-0.5 text-xs font-semibold ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
+                          <span className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${STATUS_STYLE[o.status]}`}>{STATUS_LABEL[o.status]}</span>
                         </p>
                         <p className="mt-1 font-semibold">
                           {o.name} ·{' '}
@@ -284,7 +291,7 @@ export function AdminApp() {
                           value={o.status}
                           disabled={saving.has(o.id)}
                           onChange={(e) => void changeStatus(o, e.target.value as Status)}
-                          className={`min-h-11 w-full px-3 font-semibold md:w-44 ${control}`}
+                          className={`min-h-11 w-full select-chevron pr-9 pl-3 font-semibold md:w-44 ${control}`}
                         >
                           {STATUSES.map((s) => (
                             <option key={s} value={s}>
