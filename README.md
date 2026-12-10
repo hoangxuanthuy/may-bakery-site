@@ -1,5 +1,7 @@
 # may-bakery-site: Tiệm bánh Mây, đặt trước hộp quà Tết 2027
 
+> **English summary.** A pre-order microsite for a small Vietnamese bakery's Lunar New Year gift boxes. One Cloudflare Worker (Hono) serves the React landing page, the order API (zod validation shared with the form, D1, rate limiting) and an admin page behind Cloudflare Access with Keycloak as the identity provider; the Worker verifies the Access JWT itself and fails closed. 167 unit tests run in CI. The rest of this README is in Vietnamese.
+
 Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện thoại trước), form đặt trước hộp quà, và trang quản trị để chủ tiệm và quản lý xem, xử lý, xuất đơn. Toàn bộ chạy trên gói free của Cloudflare: **một Worker** phục vụ cả trang tĩnh lẫn API, dữ liệu ở **D1**, chống spam bằng **Rate Limiting binding**, `/admin` được bảo vệ bởi **Cloudflare Access + Keycloak** và Worker **tự verify JWT** của Access.
 
 Đây là project luyện tập theo đề bài microsite của team (3 milestone, xem [Tiến độ](#tiến-độ)). Theme đăng nhập Keycloak của tiệm nằm ở repo theme nội bộ của team.
@@ -13,6 +15,10 @@ Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện tho
 
 ![Trang Tết trên máy tính 1440px](docs/screenshots/landing-1440.png)
 ![Trang quản trị trên máy tính 1440px: số hộp cần làm, lọc theo trạng thái, danh sách đơn](docs/screenshots/admin-1440.png)
+
+Nhân viên đăng nhập được nhưng không nằm trong danh sách quản lý thì nhận trang báo `403` của Worker:
+
+![Trang báo không có quyền, có nút về trang chủ và nút đăng xuất để đổi tài khoản](docs/screenshots/admin-denied-1440.png)
 
 Ảnh trang quản trị dùng dữ liệu demo giả.
 
