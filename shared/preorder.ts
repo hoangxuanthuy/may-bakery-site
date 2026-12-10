@@ -132,6 +132,8 @@ export function fieldErrorsFrom(error: z.ZodError): FieldErrors {
 
 export const statusSchema = z.object({
   status: z.enum(STATUSES, { error: 'Trạng thái phải là new, confirmed, done hoặc cancelled.' }),
+  /** The status the editor saw. If the order has moved on since, the change is refused (409). */
+  from: z.enum(STATUSES, { error: 'Trạng thái cũ không hợp lệ.' }).optional(),
 });
 
 export interface Preorder {

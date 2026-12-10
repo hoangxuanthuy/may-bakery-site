@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import { boxById, fieldErrorsFrom, preorderSchema, statusSchema, type Preorder } from '../shared/preorder';
+import { boxById, fieldErrorsFrom, preorderSchema, STATUS_LABEL, statusSchema, type Preorder, type Status } from '../shared/preorder';
 import { requireAdmin } from './admin-auth';
 import { preordersCsv } from './csv';
 import { deniedPage } from './denied-page';
@@ -27,7 +27,7 @@ const MAX_BODY_BYTES = 8 * 1024;
  * %-encoded letters, doubled or trailing slashes. `/API/ADMIN/preorders` and
  * `/api/%61dmin/preorders` are admin paths too.
  */
-export function isAdminPath(rawPath: string): boolean {
+export function normalizePath(rawPath: string): string {
   let p = rawPath;
   for (let i = 0; i < 3; i++) {
     // Decode each run of %XX on its own: one broken escape (`/%61dmin/%ZZ`) must not
@@ -42,7 +42,14 @@ export function isAdminPath(rawPath: string): boolean {
     if (decoded === p) break;
     p = decoded;
   }
-  p = p.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+  return p.toLowerCase().replace(/\\/g, '/').replace(/\/{2,}/g, '/');
+}
+
+export function isAdminPath(rawPath: string): boolean {
+  const p = normalizePath(rawPath);
+  // `/x/..%2Fadmin/` only reaches the admin if something later resolves the dots; treat any
+  // dot segment as suspicious rather than guess how the asset server will read it.
+  if (/(^|\/)\.\.?(\/|$)/.test(p)) return true;
   return /^\/admin(\/|\.|$)/.test(p) || /^\/api\/admin(\/|\.|$)/.test(p);
 }
 
@@ -64,7 +71,7 @@ app.use('*', async (c, next) => {
     const gate = await requireAdmin(c, async () => {});
     if (gate) {
       // A person opening /admin in a browser gets a readable page; API callers keep JSON.
-      const wantsHtml = !url.pathname.toLowerCase().includes('/api') && (c.req.header('Accept') ?? '').includes('text/html');
+      const wantsHtml = !normalizePath(url.pathname).startsWith('/api/') && (c.req.header('Accept') ?? '').includes('text/html');
       const res = wantsHtml ? await deniedPage(gate) : gate;
       applySecurityHeaders(res.headers, true);
       return res;
@@ -185,19 +192,37 @@ app.post('/api/preorders', async (c) => {
     return c.json({ error: 'Vui lòng kiểm tra lại các ô được đánh dấu.', fieldErrors: fieldErrorsFrom(parsed.error) }, 400);
   }
   const d = parsed.data;
+  // Same key as an earlier request = the browser retrying after a lost response: answer with
+  // the order already stored instead of creating a second one.
+  const key = c.req.header('Idempotency-Key');
+  const requestId = key && /^[A-Za-z0-9-]{8,64}$/.test(key) ? key : null;
+  const existing = async () =>
+    requestId
+      ? c.env.DB.prepare('SELECT id, code, created_at FROM preorders WHERE request_id = ?')
+          .bind(requestId)
+          .first<{ id: number; code: string; created_at: string }>()
+      : null;
+  const stored = await existing();
+  if (stored) return c.json({ id: stored.id, code: stored.code, createdAt: stored.created_at }, 200);
   const createdAt = new Date().toISOString();
   for (let attempt = 0; attempt < 5; attempt++) {
     const code = orderCode();
     try {
       const row = await c.env.DB.prepare(
-        `INSERT INTO preorders (code, name, phone, box, quantity, unit_price, pickup_date, method, address, note, status, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?) RETURNING id`,
+        `INSERT INTO preorders (code, name, phone, box, quantity, unit_price, pickup_date, method, address, note, status, created_at, request_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'new', ?, ?) RETURNING id`,
       )
-        .bind(code, d.name, d.phone, d.box, d.quantity, boxById(d.box)!.price, d.pickupDate, d.method, d.address, d.note, createdAt)
+        .bind(code, d.name, d.phone, d.box, d.quantity, boxById(d.box)!.price, d.pickupDate, d.method, d.address, d.note, createdAt, requestId)
         .first<{ id: number }>();
       return c.json({ id: row!.id, code, createdAt }, 201);
     } catch (err) {
-      if (!String(err).includes('UNIQUE')) throw err; // code collision: draw again
+      const msg = String(err);
+      if (msg.includes('preorders.request_id')) {
+        // Two copies of the same submission raced; the other one won.
+        const won = await existing();
+        if (won) return c.json({ id: won.id, code: won.code, createdAt: won.created_at }, 200);
+      }
+      if (!msg.includes('UNIQUE') || !msg.includes('preorders.code')) throw err; // code collision: draw again
     }
   }
   throw new Error('could not draw a unique order code');
@@ -243,7 +268,8 @@ const toPreorder = (r: Row): Preorder =>
   }) as Preorder;
 
 const admin = new Hono<AppBindings>();
-admin.use('*', requireAdmin); // the router's own check, in case the global gate ever changes
+// The router's own check, in case the global gate ever changes; skipped when the gate already verified this request.
+admin.use('*', (c, next) => (c.get('actor') ? next() : requireAdmin(c, next)));
 
 async function allPreorders(db: D1Database): Promise<Preorder[]> {
   const { results } = await db.prepare('SELECT * FROM preorders ORDER BY id DESC LIMIT 5000').all<Row>();
@@ -270,13 +296,22 @@ admin.patch('/preorders/:id', async (c) => {
   if ('status' in read) return c.json({ error: read.error }, read.status);
   const parsed = statusSchema.safeParse(read.body);
   if (!parsed.success) return c.json({ error: parsed.error.issues[0].message }, 400);
+  const { status, from } = parsed.data;
+  // With `from`, the write only lands if nobody changed the order since the editor loaded it,
+  // so a stale tab cannot bring a cancelled order back to life.
   const row = await c.env.DB.prepare(
-    'UPDATE preorders SET status = ?, updated_by = ?, updated_at = ? WHERE id = ? RETURNING *',
+    `UPDATE preorders SET status = ?, updated_by = ?, updated_at = ? WHERE id = ?${from ? ' AND status = ?' : ''} RETURNING *`,
   )
-    .bind(parsed.data.status, c.get('actor'), new Date().toISOString(), id)
+    .bind(status, c.get('actor'), new Date().toISOString(), id, ...(from ? [from] : []))
     .first<Row>();
-  if (!row) return c.json({ error: 'Không tìm thấy đơn.' }, 404);
-  return c.json({ preorder: toPreorder(row) });
+  if (row) return c.json({ preorder: toPreorder(row) });
+  const current = from ? await c.env.DB.prepare('SELECT * FROM preorders WHERE id = ?').bind(id).first<Row>() : null;
+  if (!current) return c.json({ error: 'Không tìm thấy đơn.' }, 404);
+  const error =
+    current.status === from
+      ? 'Đơn vừa thay đổi, vui lòng thử lại.' // it moved and came back between our two queries
+      : `Đơn vừa được ${current.updated_by ?? 'người khác'} đổi sang “${STATUS_LABEL[current.status as Status]}”.`;
+  return c.json({ error, preorder: toPreorder(current) }, 409);
 });
 
 admin.all('*', (c) => c.json({ error: 'Không tìm thấy.' }, 404));

@@ -31,6 +31,13 @@ const viTime = (iso: string) => {
   return `${p.day}/${p.month} lúc ${p.hour}:${p.minute}`;
 };
 
+/**
+ * Cloudflare Access answers an expired session with a redirect to its login page (seen as an
+ * opaque redirect with `redirect: 'manual'`); a fresh page load goes through the login again.
+ * A 401 from the Worker is not reloaded: that would loop when the page itself is not gated.
+ */
+const sessionGone = (res: Response) => res.type === 'opaqueredirect';
+
 const control =
   'rounded-xl border-2 border-ink/15 bg-white focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-dark';
 
@@ -38,12 +45,13 @@ export function AdminApp() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
   const [filter, setFilter] = useState<Status | 'all'>('all');
   const [query, setQuery] = useState('');
-  const [saving, setSaving] = useState<number | null>(null);
+  const [saving, setSaving] = useState<ReadonlySet<number>>(new Set());
   const [toast, setToast] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/preorders', { headers: { Accept: 'application/json' } });
+      const res = await fetch('/api/admin/preorders', { headers: { Accept: 'application/json' }, redirect: 'manual' });
+      if (sessionGone(res)) return window.location.reload();
       const body = (await res.json().catch(() => ({}))) as { preorders?: Preorder[]; actor?: string; error?: string };
       if (res.ok && body.preorders) setLoad({ state: 'ready', orders: body.preorders, actor: body.actor ?? '' });
       else if (res.status === 401 || res.status === 403 || res.status === 503)
@@ -68,17 +76,23 @@ export function AdminApp() {
     if (status === order.status) return;
     // A cancel is the one change a stray tap on a phone should not make silently.
     if (status === 'cancelled' && !window.confirm(`Huỷ đơn ${order.code} của ${order.name}?`)) return;
-    setSaving(order.id);
+    setSaving((s) => new Set(s).add(order.id));
     try {
       const res = await fetch(`/api/admin/preorders/${order.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
+        body: JSON.stringify({ status, from: order.status }),
+        redirect: 'manual',
       });
+      if (sessionGone(res)) return window.location.reload();
       const body = (await res.json().catch(() => ({}))) as { preorder?: Preorder; error?: string };
-      if (res.ok && body.preorder) {
+      if (res.status === 401) return setLoad({ state: 'denied', status: 401, message: body.error ?? 'Cần đăng nhập lại.' });
+      if (body.preorder) {
+        // 200: the change landed. 409: someone else changed it first; show what is true now.
         const updated = body.preorder;
         setLoad((l) => (l.state === 'ready' ? { ...l, orders: l.orders.map((o) => (o.id === updated.id ? updated : o)) } : l));
+      }
+      if (res.ok && body.preorder) {
         setToast({ kind: 'ok', text: `${order.code}: ${STATUS_LABEL[status]}` });
       } else {
         setToast({ kind: 'error', text: body.error ?? 'Chưa lưu được, thử lại.' });
@@ -86,7 +100,11 @@ export function AdminApp() {
     } catch {
       setToast({ kind: 'error', text: 'Mất kết nối mạng, chưa lưu.' });
     } finally {
-      setSaving(null);
+      setSaving((s) => {
+        const next = new Set(s);
+        next.delete(order.id);
+        return next;
+      });
     }
   };
 
@@ -264,7 +282,7 @@ export function AdminApp() {
                         <select
                           aria-label={`Trạng thái đơn ${o.code}`}
                           value={o.status}
-                          disabled={saving === o.id}
+                          disabled={saving.has(o.id)}
                           onChange={(e) => void changeStatus(o, e.target.value as Status)}
                           className={`min-h-11 w-full px-3 font-semibold md:w-44 ${control}`}
                         >
@@ -294,7 +312,7 @@ export function AdminApp() {
       {toast && (
         <p
           aria-hidden="true"
-          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full px-5 py-2.5 text-center text-sm font-semibold whitespace-nowrap shadow-lg sm:text-base ${
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-3xl px-5 py-2.5 text-center text-sm font-semibold text-balance shadow-lg sm:text-base ${
             toast.kind === 'ok' ? 'bg-jade text-white' : 'bg-red text-cream'
           }`}
         >

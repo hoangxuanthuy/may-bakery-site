@@ -61,20 +61,32 @@ const toPayload = (d: Draft): PreorderInput => ({
   consent: d.consent as true,
 });
 
+/** randomUUID needs a secure context and iOS 15.4+; fall back to 16 random bytes elsewhere. */
+const newRequestKey = () =>
+  crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
+
 export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (id: string) => void }) {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY, box });
   const [errors, setErrors] = useState<FieldErrors>({});
   const [banner, setBanner] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   const [placed, setPlaced] = useState<Placed | null>(null);
+  // One key per order: a retry after a lost response is recognised by the server, not stored twice.
+  const requestKey = useRef('');
+  if (!requestKey.current) requestKey.current = newRequestKey();
   const formRef = useRef<HTMLFormElement>(null);
   const successRef = useRef<HTMLDivElement>(null);
 
   // The box picked from a product card above wins over the form's own value.
-  if (box && box !== draft.box && !placed) setDraft((d) => ({ ...d, box }));
+  if (box && box !== draft.box && !placed) {
+    requestKey.current = newRequestKey();
+    setDraft((d) => ({ ...d, box }));
+  }
 
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setDraft((d) => ({ ...d, [key]: value }));
+    // Changed details are a different order, so they must not be matched to an earlier attempt.
+    requestKey.current = newRequestKey();
     if (key === 'box') onBoxChange(value as string);
     // An error clears as soon as the customer touches its field; nothing new turns red until they submit.
     if (errors[key as keyof FieldErrors]) setErrors((e) => ({ ...e, [key]: undefined }));
@@ -107,11 +119,11 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
     try {
       const res = await fetch('/api/preorders', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': requestKey.current },
         body: JSON.stringify(payload),
       });
       const body = (await res.json().catch(() => ({}))) as { code?: string; error?: string; fieldErrors?: FieldErrors };
-      if (res.status === 201 && body.code) {
+      if (res.ok && body.code) {
         const b = boxById(check.data.box)!;
         setPlaced({
           code: body.code,
@@ -130,7 +142,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
       }
       setBanner(body.error ?? 'Chưa gửi được đơn, vui lòng thử lại.');
     } catch {
-      setBanner('Mất kết nối mạng. Đơn chưa được gửi, vui lòng thử lại.');
+      setBanner('Mất kết nối mạng, chưa rõ đơn đã tới tiệm chưa. Bấm gửi lại: tiệm sẽ không nhận trùng đơn.');
     } finally {
       setSending(false);
     }
@@ -138,6 +150,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
 
   const again = () => {
     setPlaced(null);
+    requestKey.current = newRequestKey();
     setDraft({ ...EMPTY, box: draft.box });
     requestAnimationFrame(() => formRef.current?.querySelector<HTMLElement>('[name="name"]')?.focus());
   };

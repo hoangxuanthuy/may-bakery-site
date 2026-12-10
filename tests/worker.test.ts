@@ -17,10 +17,10 @@ interface Stubs {
 
 /**
  * A fake Worker env: ASSETS answers 200 "asset", the limiter answers `limiterSuccess`,
- * DB answers each INSERT with `dbResults` in turn (an Error is thrown, an object returned).
+ * DB answers each query with `dbResults` in turn (an Error is thrown, an object or null returned).
  */
 function makeEnv(
-  opts: { limiterSuccess?: boolean; limiter?: boolean; auth?: boolean; dbResults?: (object | Error)[] } = {},
+  opts: { limiterSuccess?: boolean; limiter?: boolean; auth?: boolean; dbResults?: (object | Error | null)[] } = {},
 ): Stubs {
   const assetRequests: string[] = [];
   const limiterKeys: string[] = [];
@@ -39,8 +39,8 @@ function makeEnv(
           binds.push(args);
           return {
             first: async () => {
+              if (dbResults.length === 0) throw new Error('DB stub: no result queued');
               const next = dbResults.shift();
-              if (!next) throw new Error('DB stub: no result queued');
               if (next instanceof Error) throw next;
               return next;
             },
@@ -120,6 +120,8 @@ describe('isAdminPath (named export)', () => {
     '\\admin',
     '/api/admin/preorders',
     '/API/ADMIN/preorders',
+    '/x/..%2Fadmin/', // dot segment that only appears after decoding
+    '/assets/..%2Fadmin%2Findex.html',
     '/api/%61dmin/preorders',
     '/api//admin/preorders',
     '/api%2Fadmin/preorders',
@@ -325,6 +327,62 @@ describe('worker: POST /api/preorders', () => {
     assert.equal(stubs.binds.length, 2);
   });
 
+  test('stores the Idempotency-Key with the order', async () => {
+    const stubs = makeEnv({ dbResults: [null, { id: 43 }] });
+    const key = 'order-retry-0001';
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder), { 'Idempotency-Key': key }), stubs);
+    assert.equal(res.status, 201);
+    assert.deepEqual(stubs.binds[0], [key], 'looks the key up first');
+    assert.equal(stubs.binds[1].at(-1), key, 'stores it with the new order');
+  });
+
+  test('answers a retried submission with the order already stored, without a second insert', async () => {
+    const stored = { id: 41, code: 'MAY-B2R7WC', created_at: '2026-12-10T15:13:00.000Z' };
+    const stubs = makeEnv({ dbResults: [stored] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder), { 'Idempotency-Key': 'retry-key-0001' }), stubs);
+    assert.equal(res.status, 200);
+    assert.deepEqual(await json(res), { id: 41, code: 'MAY-B2R7WC', createdAt: '2026-12-10T15:13:00.000Z' });
+    assert.equal(stubs.binds.length, 1);
+  });
+
+  test('answers with the winner when two copies of one submission race', async () => {
+    const stored = { id: 45, code: 'MAY-Q9X4LM', created_at: '2026-12-10T15:20:00.000Z' };
+    const stubs = makeEnv({
+      dbResults: [null, new Error('D1_ERROR: UNIQUE constraint failed: preorders.request_id: SQLITE_CONSTRAINT'), stored],
+    });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder), { 'Idempotency-Key': 'race-key-0001' }), stubs);
+    assert.equal(res.status, 200);
+    assert.equal((await json(res)).code, 'MAY-Q9X4LM');
+    assert.equal(stubs.binds.length, 3);
+  });
+
+  test('fails with 500 instead of looping when the racing order cannot be read back', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const stubs = makeEnv({
+      dbResults: [null, new Error('D1_ERROR: UNIQUE constraint failed: preorders.request_id: SQLITE_CONSTRAINT'), null],
+    });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder), { 'Idempotency-Key': 'race-key-0002' }), stubs);
+    assert.equal(res.status, 500);
+    assert.equal(stubs.binds.length, 3);
+  });
+
+  test('ignores a malformed Idempotency-Key instead of storing it', async () => {
+    const stubs = makeEnv({ dbResults: [{ id: 44 }] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder), { 'Idempotency-Key': 'short' }), stubs);
+    assert.equal(res.status, 201);
+    assert.equal(stubs.binds.length, 1);
+    assert.equal(stubs.binds[0].at(-1), null);
+  });
+
+  test('does not retry a UNIQUE error on another column as a code collision', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    // Mentions 'UNIQUE' but not preorders.code: drawing a new code would not help.
+    const stubs = makeEnv({ dbResults: [new Error('D1_ERROR: UNIQUE constraint failed: preorders.phone_per_day'), { id: 46 }] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder)), stubs);
+    assert.equal(res.status, 500);
+    assert.equal(stubs.binds.length, 1);
+  });
+
   test('answers 500 JSON with security headers when the DB fails otherwise', async (t) => {
     t.mock.method(console, 'error', () => {});
     const stubs = makeEnv({ dbResults: [new Error('D1_ERROR: disk full')] });
@@ -391,7 +449,11 @@ describe('worker: admin API with a valid token', () => {
   };
 
   /** makeEnv's DB only answers INSERT ... RETURNING; the admin routes also list with .all(). */
-  function adminEnv(updated: object | null = { ...row, status: 'done', updated_by: 'owner@example.com' }) {
+  /** `answer` picks the row each query returns; by default every query returns `updated`. */
+  function adminEnv(
+    updated: object | null = { ...row, status: 'done', updated_by: 'owner@example.com' },
+    answer?: (sql: string) => object | null,
+  ) {
     const stubs = makeEnv();
     const sql: string[] = [];
     (stubs.env as unknown as { DB: unknown }).DB = {
@@ -401,7 +463,7 @@ describe('worker: admin API with a valid token', () => {
           all: async () => ({ results: [row] }),
           bind: (...args: unknown[]) => {
             stubs.binds.push(args);
-            return { first: async () => updated };
+            return { first: async () => (answer ? answer(q) : updated) };
           },
         };
       },
@@ -432,12 +494,14 @@ describe('worker: admin API with a valid token', () => {
     assertAdminHeaders(res);
   });
 
-  test('exports CSV as an attachment named with the Vietnam date', async () => {
+  test('exports CSV as an attachment named with the Vietnam date', async (t) => {
+    // 18:30 UTC on 10/12 is already 01:30 on 11/12 in Vietnam; a UTC date would say 10/12.
+    t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-10T18:30:00Z') });
     const { stubs } = adminEnv();
     const { res } = await call('/api/admin/preorders.csv', await authed(), stubs);
     assert.equal(res.status, 200);
     assert.match(res.headers.get('Content-Type') ?? '', /^text\/csv/);
-    assert.match(res.headers.get('Content-Disposition') ?? '', /^attachment; filename="don-dat-truoc-\d{4}-\d{2}-\d{2}\.csv"$/);
+    assert.equal(res.headers.get('Content-Disposition'), 'attachment; filename="don-dat-truoc-2026-12-11.csv"');
     assert.match(await res.text(), /MAY-B2R7WC/);
   });
 
@@ -468,6 +532,26 @@ describe('worker: admin API with a valid token', () => {
       assert.equal(stubs.binds.length, 0);
     });
   }
+
+  test('refuses a change from a stale tab with 409 and the current order', async () => {
+    const current = { ...row, status: 'cancelled', updated_by: 'quanly@example.com' };
+    const { stubs, sql } = adminEnv(null, (q) => (q.startsWith('UPDATE') ? null : current));
+    const init = await authed(postJson('{"status":"confirmed","from":"new"}'));
+    const { res } = await call('/api/admin/preorders/7', { ...init, method: 'PATCH' }, stubs);
+    assert.equal(res.status, 409);
+    const body = await json(res);
+    assert.equal(body.preorder.status, 'cancelled');
+    assert.match(body.error, /quanly@example\.com/);
+    assert.match(sql.find((q) => q.startsWith('UPDATE')) ?? '', /AND status = \?/);
+    assert.deepEqual(stubs.binds[0].slice(-2), [7, 'new']);
+  });
+
+  test('answers a stale change for an order that no longer exists with 404', async () => {
+    const { stubs } = adminEnv(null, () => null);
+    const init = await authed(postJson('{"status":"confirmed","from":"new"}'));
+    const { res } = await call('/api/admin/preorders/7', { ...init, method: 'PATCH' }, stubs);
+    assert.equal(res.status, 404);
+  });
 
   test('answers PATCH for a missing order with 404', async () => {
     const { stubs } = adminEnv(null);
