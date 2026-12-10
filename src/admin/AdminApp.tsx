@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { boxById, formatVnd, METHOD_LABEL, STATUS_LABEL, STATUSES, type Preorder, type Status } from '../../shared/preorder';
+import { BOXES, boxById, formatVnd, METHOD_LABEL, STATUS_LABEL, STATUSES, type Preorder, type Status } from '../../shared/preorder';
 
 type Load =
   | { state: 'loading' }
@@ -11,15 +11,30 @@ const STATUS_STYLE: Record<Status, string> = {
   new: 'bg-gold-soft text-ink border-gold',
   confirmed: 'bg-white text-red-dark border-red',
   done: 'bg-jade/10 text-jade border-jade',
-  cancelled: 'bg-ink/5 text-ink/70 border-ink/20',
+  cancelled: 'bg-ink/5 text-ink/75 border-ink/20',
 };
 
-const viDate = (iso: string) => {
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
+/** Orders still to work on come first, soonest pickup first; finished and cancelled ones sink. */
+const STATUS_ORDER: Record<Status, number> = { new: 0, confirmed: 1, done: 2, cancelled: 3 };
+
+const viDate = (iso: string) => iso.split('-').reverse().join('/');
+
+const TIME = new Intl.DateTimeFormat('vi-VN', {
+  day: '2-digit',
+  month: '2-digit',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'Asia/Ho_Chi_Minh',
+});
+/** "10/12 lúc 22:13" */
+const viTime = (iso: string) => {
+  const p = Object.fromEntries(TIME.formatToParts(new Date(iso)).map((x) => [x.type, x.value]));
+  return `${p.day}/${p.month} lúc ${p.hour}:${p.minute}`;
 };
-const viTime = (iso: string) =>
-  new Date(iso).toLocaleString('vi-VN', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+
+const control =
+  'rounded-xl border-2 border-ink/15 bg-white focus:border-red focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-red-dark';
 
 export function AdminApp() {
   const [load, setLoad] = useState<Load>({ state: 'loading' });
@@ -47,12 +62,14 @@ export function AdminApp() {
 
   useEffect(() => {
     if (!toast) return;
-    const t = setTimeout(() => setToast(null), 3500);
+    const t = setTimeout(() => setToast(null), 4000);
     return () => clearTimeout(t);
   }, [toast]);
 
   const changeStatus = async (order: Preorder, status: Status) => {
     if (status === order.status) return;
+    // A cancel is the one change a stray tap on a phone should not make silently.
+    if (status === 'cancelled' && !window.confirm(`Huỷ đơn ${order.code} của ${order.name}?`)) return;
     setSaving(order.id);
     try {
       const res = await fetch(`/api/admin/preorders/${order.id}`, {
@@ -64,7 +81,7 @@ export function AdminApp() {
       if (res.ok && body.preorder) {
         const updated = body.preorder;
         setLoad((l) => (l.state === 'ready' ? { ...l, orders: l.orders.map((o) => (o.id === updated.id ? updated : o)) } : l));
-        setToast({ kind: 'ok', text: `${order.code}: ${STATUS_LABEL[status]}` });
+        setToast({ kind: 'ok', text: `Đã chuyển ${order.code} sang “${STATUS_LABEL[status]}”` });
       } else {
         setToast({ kind: 'error', text: body.error ?? 'Chưa lưu được, thử lại.' });
       }
@@ -83,15 +100,22 @@ export function AdminApp() {
   }, [orders]);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return orders.filter(
-      (o) => (filter === 'all' || o.status === filter) && (!q || o.code.toLowerCase().includes(q) || o.name.toLowerCase().includes(q) || o.phone.includes(q)),
-    );
+    return orders
+      .filter(
+        (o) => (filter === 'all' || o.status === filter) && (!q || o.code.toLowerCase().includes(q) || o.name.toLowerCase().includes(q) || o.phone.includes(q)),
+      )
+      .sort((a, b) => STATUS_ORDER[a.status] - STATUS_ORDER[b.status] || a.pickupDate.localeCompare(b.pickupDate) || b.id - a.id);
   }, [orders, filter, query]);
   const boxesToMake = useMemo(() => {
     const m = new Map<string, number>();
     for (const o of orders) if (o.status === 'new' || o.status === 'confirmed') m.set(o.box, (m.get(o.box) ?? 0) + o.quantity);
     return m;
   }, [orders]);
+
+  const clearFilters = () => {
+    setQuery('');
+    setFilter('all');
+  };
 
   return (
     <div className="min-h-dvh">
@@ -106,11 +130,11 @@ export function AdminApp() {
           </div>
           <div className="flex items-center gap-2">
             {load.state === 'ready' && (
-              <a href="/api/admin/preorders.csv" className="inline-flex min-h-10 items-center rounded-full bg-cream px-4 text-sm font-bold text-red-dark hover:bg-gold-soft">
+              <a href="/api/admin/preorders.csv" className="inline-flex min-h-11 items-center rounded-full bg-cream px-4 text-sm font-bold text-red-dark hover:bg-gold-soft">
                 Xuất CSV
               </a>
             )}
-            <a href="/cdn-cgi/access/logout" className="inline-flex min-h-10 items-center rounded-full border border-cream/60 px-4 text-sm font-semibold hover:bg-red-dark">
+            <a href="/cdn-cgi/access/logout" className="inline-flex min-h-11 items-center rounded-full border border-cream/60 px-4 text-sm font-semibold hover:bg-red-dark">
               Đăng xuất
             </a>
           </div>
@@ -124,7 +148,11 @@ export function AdminApp() {
           <div className="mx-auto mt-10 max-w-md rounded-2xl border-2 border-red bg-white p-6 text-center">
             <p className="text-lg font-bold text-red-dark">{load.status === 403 ? 'Tài khoản không có quyền' : load.status === 503 ? 'Chưa cấu hình đăng nhập' : 'Cần đăng nhập'}</p>
             <p className="mt-2 text-ink/80">{load.message}</p>
-            {load.status === 403 && <p className="mt-2 text-sm text-ink/70">Chỉ chủ tiệm và quản lý được xem đơn. Đăng xuất rồi đăng nhập bằng tài khoản khác.</p>}
+            {load.status === 403 && (
+              <a href="/cdn-cgi/access/logout" className="mt-4 inline-flex min-h-11 items-center rounded-full border-2 border-red px-5 font-semibold text-red-dark">
+                Đăng xuất, dùng tài khoản khác
+              </a>
+            )}
           </div>
         )}
 
@@ -132,7 +160,7 @@ export function AdminApp() {
           <div className="mx-auto mt-10 max-w-md rounded-2xl border-2 border-red bg-white p-6 text-center">
             <p className="font-bold text-red-dark">Chưa tải được đơn</p>
             <p className="mt-2 text-ink/80">{load.message}</p>
-            <button type="button" onClick={() => void refresh()} className="mt-4 min-h-10 rounded-full bg-red px-5 font-bold text-cream">
+            <button type="button" onClick={() => void refresh()} className="mt-4 min-h-11 rounded-full bg-red px-5 font-bold text-cream">
               Thử lại
             </button>
           </div>
@@ -140,25 +168,29 @@ export function AdminApp() {
 
         {load.state === 'ready' && (
           <>
-            <section aria-label="Hộp cần chuẩn bị" className="grid gap-3 sm:grid-cols-3">
-              {(['hop-an-nhien', 'hop-sum-vay', 'hop-phu-quy'] as const).map((id) => (
-                <div key={id} className="rounded-2xl border-2 border-gold/70 bg-white px-4 py-3">
-                  <p className="text-sm text-ink/70">{boxById(id)!.name} cần làm</p>
-                  <p className="text-2xl font-bold text-red-dark">{boxesToMake.get(id) ?? 0} hộp</p>
+            <section aria-label="Số hộp cần chuẩn bị (đơn mới và đã xác nhận)" className="grid grid-cols-3 gap-2 sm:gap-3">
+              {BOXES.map((b) => (
+                <div key={b.id} className="min-w-0 rounded-2xl border-2 border-gold/70 bg-white px-3 py-2 sm:px-4 sm:py-3">
+                  <p className="truncate text-xs text-ink/75 sm:text-sm">
+                    <span className="hidden sm:inline">Cần làm · </span>
+                    {b.name.replace('Hộp ', '')}
+                  </p>
+                  <p className="text-xl font-bold text-red-dark sm:text-2xl">
+                    {boxesToMake.get(b.id) ?? 0} <span className="text-sm font-semibold sm:text-base">hộp</span>
+                  </p>
                 </div>
               ))}
             </section>
 
-            <div className="mt-6 flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
-              <div role="tablist" aria-label="Lọc theo trạng thái" className="flex gap-2 overflow-x-auto pb-1">
+            <div className="mt-5 flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div role="group" aria-label="Lọc theo trạng thái" className="-m-1 flex flex-wrap gap-2 p-1">
                 {(['all', ...STATUSES] as const).map((s) => (
                   <button
                     key={s}
-                    role="tab"
-                    aria-selected={filter === s}
                     type="button"
+                    aria-pressed={filter === s}
                     onClick={() => setFilter(s)}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-semibold ${
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-full border-2 px-3.5 text-sm font-semibold ${
                       filter === s ? 'border-red bg-red text-cream' : 'border-ink/15 bg-white text-ink hover:border-red/50'
                     }`}
                   >
@@ -167,26 +199,38 @@ export function AdminApp() {
                   </button>
                 ))}
               </div>
-              <label className="block md:w-72">
+              <label className="block lg:w-72">
                 <span className="sr-only">Tìm theo mã đơn, tên hoặc số điện thoại</span>
                 <input
                   type="search"
                   value={query}
                   onChange={(e) => setQuery(e.target.value)}
                   placeholder="Tìm mã đơn, tên, SĐT"
-                  className="block w-full rounded-full border-2 border-ink/15 bg-white px-4 py-2 focus:border-red focus:outline-none"
+                  className={`block min-h-11 w-full rounded-full px-4 [&::-webkit-search-cancel-button]:appearance-none ${control}`}
                 />
               </label>
             </div>
 
             {shown.length === 0 ? (
-              <p className="mt-10 text-center text-ink/70">{orders.length === 0 ? 'Chưa có đơn nào.' : 'Không có đơn khớp bộ lọc.'}</p>
+              <div className="mt-10 text-center">
+                <p className="text-ink/75">{orders.length === 0 ? 'Chưa có đơn nào.' : query.trim() ? `Không tìm thấy đơn nào cho “${query.trim()}”.` : 'Không có đơn ở trạng thái này.'}</p>
+                {orders.length > 0 && (
+                  <button type="button" onClick={clearFilters} className="mt-3 min-h-11 rounded-full border-2 border-red px-5 font-semibold text-red-dark hover:bg-gold-soft">
+                    Xoá bộ lọc
+                  </button>
+                )}
+              </div>
             ) : (
               <ul className="mt-4 grid gap-3">
                 {shown.map((o) => {
                   const b = boxById(o.box);
                   return (
-                    <li key={o.id} className="grid gap-3 rounded-2xl border-2 border-ink/10 bg-white p-4 md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_auto] md:items-center">
+                    <li
+                      key={o.id}
+                      className={`grid gap-3 rounded-2xl border-2 border-ink/10 bg-white p-4 md:grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_auto] md:items-center ${
+                        o.status === 'cancelled' ? 'opacity-60' : ''
+                      }`}
+                    >
                       <div className="min-w-0">
                         <p className="flex flex-wrap items-center gap-2">
                           <span className="font-mono font-bold text-red-dark">{o.code}</span>
@@ -194,34 +238,37 @@ export function AdminApp() {
                         </p>
                         <p className="mt-1 font-semibold">
                           {o.name} ·{' '}
-                          <a href={`tel:${o.phone}`} className="text-red-dark underline decoration-gold underline-offset-2">
+                          <a href={`tel:${o.phone}`} className="inline-flex min-h-11 items-center text-red-dark underline decoration-gold underline-offset-2 md:min-h-0">
                             {o.phone}
                           </a>
                         </p>
-                        <p className="text-sm text-ink/70">Đặt lúc {viTime(o.createdAt)}</p>
+                        <p className="text-sm text-ink/75">Đặt {viTime(o.createdAt)}</p>
                       </div>
                       <div className="min-w-0 text-[15px]">
                         <p className="font-semibold">
-                          {o.quantity} × {b?.name ?? o.box} · {b ? formatVnd(b.price * o.quantity) : ''}
+                          {o.quantity} × {b?.name ?? o.box} · {formatVnd(o.unitPrice * o.quantity)}
                         </p>
                         <p>
                           {METHOD_LABEL[o.method]} ngày {viDate(o.pickupDate)}
                         </p>
                         {o.address && <p className="text-ink/80">{o.address}</p>}
-                        {o.note && <p className="text-ink/70 italic">“{o.note}”</p>}
+                        {o.note && <p className="text-ink/75 italic [overflow-wrap:break-word]">“{o.note}”</p>}
                         {o.updatedBy && o.updatedAt && (
-                          <p className="text-xs text-ink/60">
-                            Sửa bởi {o.updatedBy} lúc {viTime(o.updatedAt)}
+                          <p className="text-xs text-ink/75">
+                            Sửa bởi {o.updatedBy}, {viTime(o.updatedAt)}
                           </p>
                         )}
                       </div>
                       <label className="block">
-                        <span className="mb-1 block text-xs font-semibold text-ink/70">Trạng thái</span>
+                        <span className="mb-1 block text-xs font-semibold text-ink/75" aria-hidden="true">
+                          Trạng thái
+                        </span>
                         <select
+                          aria-label={`Trạng thái đơn ${o.code}`}
                           value={o.status}
                           disabled={saving === o.id}
                           onChange={(e) => void changeStatus(o, e.target.value as Status)}
-                          className="min-h-10 w-full rounded-xl border-2 border-ink/15 bg-white px-3 font-semibold focus:border-red focus:outline-none md:w-44"
+                          className={`min-h-11 w-full px-3 font-semibold md:w-44 ${control}`}
                         >
                           {STATUSES.map((s) => (
                             <option key={s} value={s}>
@@ -239,10 +286,19 @@ export function AdminApp() {
         )}
       </main>
 
+      {/* Always mounted so screen readers announce the text when it changes. */}
+      <div aria-live="polite" role="status" className="sr-only">
+        {toast?.kind === 'ok' ? toast.text : ''}
+      </div>
+      <div aria-live="assertive" role="alert" className="sr-only">
+        {toast?.kind === 'error' ? toast.text : ''}
+      </div>
       {toast && (
         <p
-          role="status"
-          className={`fixed bottom-4 left-1/2 z-40 -translate-x-1/2 rounded-full px-5 py-2.5 font-semibold shadow-lg ${toast.kind === 'ok' ? 'bg-jade text-white' : 'bg-red text-cream'}`}
+          aria-hidden="true"
+          className={`fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-1/2 z-40 w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-2xl px-5 py-2.5 text-center font-semibold shadow-lg ${
+            toast.kind === 'ok' ? 'bg-jade text-white' : 'bg-red text-cream'
+          }`}
         >
           {toast.text}
         </p>
