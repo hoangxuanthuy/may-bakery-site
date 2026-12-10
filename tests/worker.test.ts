@@ -94,6 +94,7 @@ const postJson = (body: string, headers: Record<string, string> = {}): RequestIn
 
 function assertSecurityHeaders(res: Response) {
   assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.match(res.headers.get('Content-Security-Policy') ?? '', /default-src 'self'.*frame-ancestors 'none'/);
   assert.equal(res.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
   assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
   assert.equal(res.headers.get('Permissions-Policy'), 'camera=(), microphone=(), geolocation=()');
@@ -260,9 +261,20 @@ describe('worker: POST /api/preorders', () => {
         ctrl.close();
       },
     });
-    const init = { method: 'POST', body, duplex: 'half' } as RequestInit;
+    const init = { method: 'POST', body, headers: { 'Content-Type': 'application/json' }, duplex: 'half' } as RequestInit;
     const { res } = await call('/api/preorders', init);
     assert.equal(res.status, 413);
+  });
+
+  test('refuses a text/plain body with 415, so other sites cannot post orders without a preflight', async () => {
+    const stubs = makeEnv();
+    const { res } = await call(
+      '/api/preorders',
+      { method: 'POST', body: JSON.stringify(validOrder), headers: { 'Content-Type': 'text/plain' } },
+      stubs,
+    );
+    assert.equal(res.status, 415);
+    assert.equal(stubs.binds.length, 0);
   });
 
   test('answers 429 when the limiter says no, before reading the body', async () => {
@@ -298,10 +310,10 @@ describe('worker: POST /api/preorders', () => {
     assert.match(body.code, /^MAY-[A-Z0-9]{6}$/);
     assert.ok(!Number.isNaN(Date.parse(body.createdAt)));
     assert.equal(stubs.binds.length, 1);
-    const [code, name, phone, box, quantity, pickupDate, method, address, note, createdAt] = stubs.binds[0];
+    const [code, name, phone, box, quantity, unitPrice, pickupDate, method, address, note, createdAt] = stubs.binds[0];
     assert.deepEqual(
-      [code, name, phone, box, quantity, pickupDate, method, address, note, createdAt],
-      [body.code, 'Nguyễn Thị Mây', '0901234567', 'hop-sum-vay', 2, '2027-01-25', 'pickup', null, null, body.createdAt],
+      [code, name, phone, box, quantity, unitPrice, pickupDate, method, address, note, createdAt],
+      [body.code, 'Nguyễn Thị Mây', '0901234567', 'hop-sum-vay', 2, 590_000, '2027-01-25', 'pickup', null, null, body.createdAt],
     );
   });
 

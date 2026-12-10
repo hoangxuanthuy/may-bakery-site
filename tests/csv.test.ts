@@ -12,6 +12,7 @@ const order = (patch: Partial<Preorder> = {}): Preorder => ({
   phone: '0901234567',
   box: 'hop-phu-quy',
   quantity: 3,
+  unitPrice: 890_000,
   pickupDate: '2027-01-28',
   method: 'delivery',
   address: '12 Lý Thái Tổ, Hoàn Kiếm, Hà Nội',
@@ -68,7 +69,7 @@ describe('preordersCsv', () => {
   test('writes only the header for no rows', () => {
     const lines = preordersCsv([]).slice(1).split('\r\n');
     assert.equal(lines.length, 2);
-    assert.equal(cells(lines[0]).length, 13);
+    assert.equal(cells(lines[0]).length, 15);
     assert.match(lines[0], /^"Mã đơn","Họ tên","Số điện thoại"/);
   });
 
@@ -76,7 +77,7 @@ describe('preordersCsv', () => {
     const csv = preordersCsv([order({ address: null, note: null, updatedBy: null, updatedAt: null })]);
     for (const line of csv.slice(1).split('\r\n').filter(Boolean)) {
       const quoted = cells(line);
-      assert.equal(quoted.length, 13);
+      assert.equal(quoted.length, 15);
       assert.equal(quoted.join(','), line, 'every cell is quoted and nothing is left outside quotes');
     }
   });
@@ -86,20 +87,29 @@ describe('preordersCsv', () => {
     const c = cells(row);
     assert.equal(c[1], '"Trần Văn Đức"');
     assert.equal(c[3], '"Hộp Phú Quý"');
-    assert.equal(c[6], '"Giao tận nơi"');
-    assert.equal(c[7], '"12 Lý Thái Tổ, Hoàn Kiếm, Hà Nội"');
-    assert.equal(c[8], '"Thiệp ghi: ""Chúc mừng năm mới"""');
-    assert.equal(c[9], '"Đã xác nhận"');
+    assert.equal(c[8], '"Giao tận nơi"');
+    assert.equal(c[9], '"12 Lý Thái Tổ, Hoàn Kiếm, Hà Nội"');
+    assert.equal(c[10], '"Thiệp ghi: ""Chúc mừng năm mới"""');
+    assert.equal(c[11], '"Đã xác nhận"');
+  });
+
+  test('adds unit price and total, and writes dates in Vietnam time', () => {
+    const c = cells(preordersCsv([order()]).slice(1).split('\r\n')[1]);
+    assert.equal(c[5], '"890000"');
+    assert.equal(c[6], '"2670000"');
+    assert.equal(c[7], '"28/01/2027"');
+    assert.equal(c[12], '"10/12/2026 15:00"'); // 08:00Z is 15:00 in Asia/Ho_Chi_Minh
+    assert.equal(c[14], '"10/12/2026 16:00"');
   });
 
   test('escapes a formula note but keeps it in the file', () => {
     const row = preordersCsv([order({ note: '=HYPERLINK("http://x","y")' })]).slice(1).split('\r\n')[1];
-    assert.equal(cells(row)[8], `"'=HYPERLINK(""http://x"",""y"")"`);
+    assert.equal(cells(row)[10], `"'=HYPERLINK(""http://x"",""y"")"`);
   });
 
   test('escapes formula starts in the name and address too', () => {
     const row = preordersCsv([order({ name: '@SUM(A1)', address: '+84 Lê Lợi' })]).slice(1).split('\r\n')[1];
     assert.equal(cells(row)[1], `"'@SUM(A1)"`);
-    assert.equal(cells(row)[7], `"'+84 Lê Lợi"`);
+    assert.equal(cells(row)[9], `"'+84 Lê Lợi"`);
   });
 });

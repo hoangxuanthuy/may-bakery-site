@@ -46,7 +46,7 @@ export type Status = (typeof STATUSES)[number];
 export const STATUS_LABEL: Record<Status, string> = {
   new: 'Mới',
   confirmed: 'Đã xác nhận',
-  done: 'Đã giao',
+  done: 'Hoàn tất',
   cancelled: 'Đã huỷ',
 };
 
@@ -130,6 +130,8 @@ export interface Preorder {
   phone: string;
   box: BoxId;
   quantity: number;
+  /** Price per box when the order was placed, in VND. */
+  unitPrice: number;
   pickupDate: string;
   method: Method;
   address: string | null;

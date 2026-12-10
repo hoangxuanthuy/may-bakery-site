@@ -82,7 +82,7 @@ export async function checkAdmin(
     return { ok: false, status: 401, error: 'Phiên đăng nhập không có email.' };
   }
   if (!config.admins.has(email.toLowerCase())) {
-    return { ok: false, status: 403, error: 'Tài khoản này không có quyền vào trang quản trị.' };
+    return { ok: false, status: 403, error: 'Chỉ chủ tiệm và quản lý được xem đơn.' };
   }
   return { ok: true, email: email.toLowerCase() };
 }

@@ -15,20 +15,35 @@ export function csvCell(value: unknown): string {
   return `"${s.replace(/"/g, '""')}"`;
 }
 
+/** Excel-friendly local time: 10/12/2026 22:13 (Asia/Ho_Chi_Minh), not raw UTC ISO. */
+const VN_TIME = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Asia/Ho_Chi_Minh',
+  day: '2-digit',
+  month: '2-digit',
+  year: 'numeric',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+});
+export const vnDateTime = (iso: string | null) => (iso ? VN_TIME.format(new Date(iso)).replace(',', '') : '');
+const vnDate = (ymd: string) => ymd.split('-').reverse().join('/');
+
 const COLUMNS: [string, (p: Preorder) => unknown][] = [
   ['Mã đơn', (p) => p.code],
   ['Họ tên', (p) => p.name],
   ['Số điện thoại', (p) => p.phone],
   ['Hộp quà', (p) => boxById(p.box)?.name ?? p.box],
   ['Số lượng', (p) => p.quantity],
-  ['Ngày nhận', (p) => p.pickupDate],
+  ['Đơn giá', (p) => p.unitPrice],
+  ['Thành tiền', (p) => p.unitPrice * p.quantity],
+  ['Ngày nhận', (p) => vnDate(p.pickupDate)],
   ['Cách nhận', (p) => METHOD_LABEL[p.method]],
   ['Địa chỉ', (p) => p.address],
   ['Ghi chú', (p) => p.note],
   ['Trạng thái', (p) => STATUS_LABEL[p.status]],
-  ['Đặt lúc', (p) => p.createdAt],
+  ['Đặt lúc', (p) => vnDateTime(p.createdAt)],
   ['Người cập nhật', (p) => p.updatedBy],
-  ['Cập nhật lúc', (p) => p.updatedAt],
+  ['Cập nhật lúc', (p) => vnDateTime(p.updatedAt)],
 ];
 
 export function preordersCsv(rows: Preorder[]): string {
