@@ -63,6 +63,15 @@ describe('preorderSchema', () => {
 
   describe('name', () => {
     test('rejects a name shorter than 2 characters', () => rejects({ name: 'A' }, 'name', /ít nhất 2/));
+    test('drops control and bidi characters from the name', () => {
+      const r = parse({ name: 'Lan\u202E\u0007 Anh' });
+      assert.equal(r.success, true);
+      assert.equal(r.success && r.data.name, 'Lan Anh');
+    });
+    test('keeps line breaks in a note but drops other control characters', () => {
+      const r = parse({ note: 'Dòng 1\nDòng 2\u200B\u0000' });
+      assert.equal(r.success && r.data.note, 'Dòng 1\nDòng 2');
+    });
     test('asks for a name when it is only spaces', () => rejects({ name: '   ' }, 'name', /Vui lòng nhập họ tên/));
     test('asks for a phone number when it is empty', () => rejects({ phone: '' }, 'phone', /Vui lòng nhập số điện thoại/));
     test('asks for a pickup date when it is empty', () => rejects({ pickupDate: '' }, 'pickupDate', /Vui lòng chọn ngày nhận/));

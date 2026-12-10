@@ -239,7 +239,7 @@ Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node �
 | `tests/csv.test.ts` | Ô CSV: ngoặc kép, ký tự công thức ở mọi cột, BOM, CRLF, nhãn tiếng Việt |
 | `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON |
 
-Hiện có 154 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
+Hiện có 156 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
 
 
 ## Deploy

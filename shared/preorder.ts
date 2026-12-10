@@ -66,9 +66,17 @@ function isCalendarDay(s: string): boolean {
 
 const text = (field: string) => z.string({ error: `Vui lòng nhập ${field}.` });
 
+/**
+ * Drops control and invisible formatting characters (e.g. U+202E right-to-left override)
+ * that could make an order read differently in the admin list. Line breaks stay in notes.
+ */
+const visible = (keepNewlines: boolean) => (s: string) =>
+  s.replace(keepNewlines ? /[^\P{Cc}\n]|\p{Cf}/gu : /\p{Cc}|\p{Cf}/gu, '');
+
 export const preorderSchema = z
   .object({
     name: text('họ tên')
+      .overwrite(visible(false))
       .trim()
       .min(1, 'Vui lòng nhập họ tên.')
       .min(2, 'Họ tên cần ít nhất 2 ký tự.')
@@ -88,8 +96,8 @@ export const preorderSchema = z
       .refine(isCalendarDay, 'Ngày nhận chưa đúng định dạng.')
       .refine((d) => d >= PICKUP_FIRST && d <= PICKUP_LAST, 'Tiệm giao và nhận hàng từ 20/01 đến 05/02/2027.'),
     method: z.enum(METHODS, { error: 'Vui lòng chọn cách nhận hàng.' }),
-    address: z.string({ error: 'Địa chỉ không hợp lệ.' }).trim().max(300, 'Địa chỉ tối đa 300 ký tự.').optional(),
-    note: z.string({ error: 'Ghi chú không hợp lệ.' }).trim().max(NOTE_MAX, `Ghi chú tối đa ${NOTE_MAX} ký tự.`).optional(),
+    address: z.string({ error: 'Địa chỉ không hợp lệ.' }).overwrite(visible(false)).trim().max(300, 'Địa chỉ tối đa 300 ký tự.').optional(),
+    note: z.string({ error: 'Ghi chú không hợp lệ.' }).overwrite(visible(true)).trim().max(NOTE_MAX, `Ghi chú tối đa ${NOTE_MAX} ký tự.`).optional(),
     consent: z.literal(true, { error: 'Vui lòng đồng ý để tiệm gọi xác nhận đơn.' }),
   })
   .superRefine((v, ctx) => {
