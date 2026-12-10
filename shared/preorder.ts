@@ -154,3 +154,14 @@ export interface Preorder {
 }
 
 export const formatVnd = (n: number) => `${n.toLocaleString('vi-VN')}đ`;
+
+/** `2027-01-25` -> `25/01/2027` */
+export const formatViDate = (ymd: string) => ymd.split('-').reverse().join('/');
+
+/** Heading for each way the admin gate can refuse; shared by the Worker's HTML page and the admin app. */
+export const DENIED_TITLE: Record<401 | 403 | 503, string> = {
+  401: 'Cần đăng nhập',
+  403: 'Tài khoản không có quyền',
+  503: 'Chưa cấu hình đăng nhập',
+};
+export const deniedTitle = (status: number) => DENIED_TITLE[status as 401 | 403 | 503] ?? DENIED_TITLE[401];

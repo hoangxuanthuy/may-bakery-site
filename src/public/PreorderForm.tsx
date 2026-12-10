@@ -3,6 +3,7 @@ import {
   BOXES,
   boxById,
   fieldErrorsFrom,
+  formatViDate,
   formatVnd,
   MAX_QUANTITY,
   NOTE_MAX,
@@ -59,11 +60,6 @@ const toPayload = (d: Draft): PreorderInput => ({
   note: d.note || undefined,
   consent: d.consent as true,
 });
-
-const viDate = (iso: string) => {
-  const [y, m, d] = iso.split('-');
-  return `${d}/${m}/${y}`;
-};
 
 export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (id: string) => void }) {
   const [draft, setDraft] = useState<Draft>({ ...EMPTY, box });
@@ -166,7 +162,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
           <dt className="text-ink/70">Tạm tính</dt>
           <dd className="font-semibold">{formatVnd(placed.total)}</dd>
           <dt className="text-ink/70">{placed.method === 'delivery' ? 'Giao ngày' : 'Nhận ngày'}</dt>
-          <dd className="font-semibold">{viDate(placed.pickupDate)}</dd>
+          <dd className="font-semibold">{formatViDate(placed.pickupDate)}</dd>
         </dl>
         <p className="mx-auto mt-5 max-w-sm text-[15px] leading-relaxed text-ink/80">
           Tiệm sẽ gọi xác nhận trong 24 giờ. Bạn chụp lại mã đơn để tra cứu nhé. Thanh toán khi nhận hàng.

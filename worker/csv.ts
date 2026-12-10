@@ -1,4 +1,4 @@
-import { boxById, METHOD_LABEL, STATUS_LABEL, type Preorder } from '../shared/preorder';
+import { boxById, formatViDate, METHOD_LABEL, STATUS_LABEL, type Preorder } from '../shared/preorder';
 
 /**
  * Orders as a CSV the owner opens in Excel: UTF-8 with a BOM (or Excel reads Vietnamese as
@@ -26,7 +26,6 @@ const VN_TIME = new Intl.DateTimeFormat('en-GB', {
   hourCycle: 'h23',
 });
 export const vnDateTime = (iso: string | null) => (iso ? VN_TIME.format(new Date(iso)).replace(',', '') : '');
-const vnDate = (ymd: string) => ymd.split('-').reverse().join('/');
 
 const COLUMNS: [string, (p: Preorder) => unknown][] = [
   ['Mã đơn', (p) => p.code],
@@ -36,7 +35,7 @@ const COLUMNS: [string, (p: Preorder) => unknown][] = [
   ['Số lượng', (p) => p.quantity],
   ['Đơn giá', (p) => p.unitPrice],
   ['Thành tiền', (p) => p.unitPrice * p.quantity],
-  ['Ngày nhận', (p) => vnDate(p.pickupDate)],
+  ['Ngày nhận', (p) => formatViDate(p.pickupDate)],
   ['Cách nhận', (p) => METHOD_LABEL[p.method]],
   ['Địa chỉ', (p) => p.address],
   ['Ghi chú', (p) => p.note],

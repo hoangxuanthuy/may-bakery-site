@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { BOXES, boxById, formatVnd, METHOD_LABEL, STATUS_LABEL, STATUSES, type Preorder, type Status } from '../../shared/preorder';
+import { BOXES, boxById, deniedTitle, formatViDate, formatVnd, METHOD_LABEL, STATUS_LABEL, STATUSES, type Preorder, type Status } from '../../shared/preorder';
 
 type Load =
   | { state: 'loading' }
@@ -16,8 +16,6 @@ const STATUS_STYLE: Record<Status, string> = {
 
 /** Orders still to work on come first, soonest pickup first; finished and cancelled ones sink. */
 const STATUS_ORDER: Record<Status, number> = { new: 0, confirmed: 0, done: 1, cancelled: 2 };
-
-const viDate = (iso: string) => iso.split('-').reverse().join('/');
 
 const TIME = new Intl.DateTimeFormat('vi-VN', {
   day: '2-digit',
@@ -146,7 +144,7 @@ export function AdminApp() {
 
         {load.state === 'denied' && (
           <div className="mx-auto mt-10 max-w-md rounded-2xl border-2 border-red bg-white p-6 text-center">
-            <p className="text-lg font-bold text-red-dark">{load.status === 403 ? 'Tài khoản không có quyền' : load.status === 503 ? 'Chưa cấu hình đăng nhập' : 'Cần đăng nhập'}</p>
+            <p className="text-lg font-bold text-red-dark">{deniedTitle(load.status)}</p>
             <p className="mt-2 text-ink/80">{load.message}</p>
             {load.status === 403 && (
               <a href="/cdn-cgi/access/logout" className="mt-4 inline-flex min-h-11 items-center rounded-full border-2 border-red px-5 font-semibold text-red-dark">
@@ -249,7 +247,7 @@ export function AdminApp() {
                           {o.quantity} × {b?.name ?? o.box} · {formatVnd(o.unitPrice * o.quantity)}
                         </p>
                         <p>
-                          {METHOD_LABEL[o.method]} ngày {viDate(o.pickupDate)}
+                          {METHOD_LABEL[o.method]} ngày {formatViDate(o.pickupDate)}
                         </p>
                         {o.address && <p className="text-ink/80">{o.address}</p>}
                         {o.note && <p className="text-ink/75 italic [overflow-wrap:break-word]">“{o.note}”</p>}
