@@ -7,7 +7,7 @@ Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện tho
 Đây là project luyện tập theo đề bài microsite của team (3 milestone, xem [Tiến độ](#tiến-độ)). Theme đăng nhập Keycloak của tiệm nằm ở repo theme nội bộ của team, ảnh chụp ở mục [M3](#tiến-độ).
 
 - Bản chạy thật: `https://may-bakery-site.<subdomain>.workers.dev` (chưa deploy, xem [Tiến độ](#tiến-độ))
-- Ảnh: logo, hộp quà, cành đào là SVG tự vẽ trong `public/img/`. Ảnh chia sẻ `public/og-tiem-banh-may.png` (1200×630) được render từ `scripts/og-image.html` bằng `node scripts/make-og.mjs`. Font Be Vietnam Pro (SIL OFL) qua `@fontsource`.
+- Ảnh: ba hộp quà (nắp mở được, bên trong có bánh, mứt, trà) và cành mai là SVG tự vẽ trong `src/public/art.tsx`; `public/img/` giữ logo và bản tĩnh cho ảnh chia sẻ `public/og-tiem-banh-may.png` (1200×630), render từ `scripts/og-image.html` bằng `node scripts/make-og.mjs`. Font Be Vietnam Pro cho chữ thường, Playfair Display cho tiêu đề (cả hai SIL OFL, qua `@fontsource`; trang báo không có quyền do Worker trả thẳng nên dùng bản sao trong `public/fonts/`). Ngày nhận chọn bằng dải 17 ô ngày có kèm ngày âm lịch (13 – 29 tháng Chạp) thay cho ô lịch của trình duyệt.
 
 | Trang Tết trên điện thoại | Đặt trước thành công | Trang quản trị trên điện thoại |
 |---|---|---|
@@ -309,9 +309,9 @@ may-bakery-site/
 ├── index.html                 # entry trang Tết (meta SEO, Open Graph)
 ├── admin/index.html           # entry trang quản trị
 ├── src/
-│   ├── public/                # App.tsx (trang Tết), PreorderForm.tsx
+│   ├── public/                # App.tsx (trang Tết), PreorderForm.tsx (form 3 bước), art.tsx (hộp quà SVG)
 │   ├── admin/                 # AdminApp.tsx (danh sách, đổi trạng thái, xuất CSV)
-│   └── styles/tokens.css      # bộ màu Tết, font Be Vietnam Pro, Tailwind
+│   └── styles/tokens.css      # bộ màu sơn mài, hoa văn mây, font, chuyển động (tắt khi máy bật giảm chuyển động)
 ├── shared/preorder.ts         # schema zod, danh mục hộp quà, nhãn trạng thái
 ├── worker/
 │   ├── index.ts               # Hono app: middleware, API public, API admin, assets
