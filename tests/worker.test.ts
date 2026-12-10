@@ -1,0 +1,329 @@
+import './_resolve-ts.ts';
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import type { Env } from '../worker/env.ts';
+
+const { default: app, isAdminPath } = await import('../worker/index.ts');
+
+const ORIGIN = 'https://may.example.com';
+
+interface Stubs {
+  env: Env;
+  assetRequests: string[];
+  limiterKeys: string[];
+  binds: unknown[][];
+}
+
+/**
+ * A fake Worker env: ASSETS answers 200 "asset", the limiter answers `limiterSuccess`,
+ * DB answers each INSERT with `dbResults` in turn (an Error is thrown, an object returned).
+ */
+function makeEnv(
+  opts: { limiterSuccess?: boolean; limiter?: boolean; auth?: boolean; dbResults?: (object | Error)[] } = {},
+): Stubs {
+  const assetRequests: string[] = [];
+  const limiterKeys: string[] = [];
+  const binds: unknown[][] = [];
+  const dbResults = [...(opts.dbResults ?? [])];
+  const env = {
+    ASSETS: {
+      fetch: async (input: RequestInfo | URL) => {
+        assetRequests.push(new Request(input as RequestInfo).url);
+        return new Response('asset', { status: 200, headers: { 'Content-Type': 'text/html' } });
+      },
+    },
+    DB: {
+      prepare: () => ({
+        bind: (...args: unknown[]) => {
+          binds.push(args);
+          return {
+            first: async () => {
+              const next = dbResults.shift();
+              if (!next) throw new Error('DB stub: no result queued');
+              if (next instanceof Error) throw next;
+              return next;
+            },
+          };
+        },
+      }),
+    },
+    ...(opts.limiter === false
+      ? {}
+      : {
+          PREORDER_LIMITER: {
+            limit: async ({ key }: { key: string }) => {
+              limiterKeys.push(key);
+              return { success: opts.limiterSuccess ?? true };
+            },
+          },
+        }),
+    ...(opts.auth === false
+      ? {}
+      : {
+          AUTH_ISSUER: 'https://bakery.cloudflareaccess.com',
+          AUTH_JWKS_URL: 'https://bakery.cloudflareaccess.com/cdn-cgi/access/certs',
+          AUTH_AUDIENCE: 'aud-tag-123',
+          ADMIN_EMAILS: 'owner@example.com',
+        }),
+  } as unknown as Env;
+  return { env, assetRequests, limiterKeys, binds };
+}
+
+async function call(path: string, init: RequestInit = {}, stubs = makeEnv(), origin = ORIGIN) {
+  const res = await app.fetch(new Request(`${origin}${path}`, init), stubs.env);
+  return { res, stubs };
+}
+
+const json = async (res: Response) => (await res.json()) as Record<string, any>;
+
+const validOrder = {
+  name: 'Nguyễn Thị Mây',
+  phone: '0901234567',
+  box: 'hop-sum-vay',
+  quantity: 2,
+  pickupDate: '2027-01-25',
+  method: 'pickup',
+  consent: true,
+};
+
+const postJson = (body: string, headers: Record<string, string> = {}): RequestInit => ({
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json', ...headers },
+  body,
+});
+
+function assertSecurityHeaders(res: Response) {
+  assert.equal(res.headers.get('X-Content-Type-Options'), 'nosniff');
+  assert.equal(res.headers.get('Referrer-Policy'), 'strict-origin-when-cross-origin');
+  assert.equal(res.headers.get('X-Frame-Options'), 'DENY');
+  assert.equal(res.headers.get('Permissions-Policy'), 'camera=(), microphone=(), geolocation=()');
+}
+
+function assertAdminHeaders(res: Response) {
+  assertSecurityHeaders(res);
+  assert.equal(res.headers.get('Cache-Control'), 'no-store');
+  assert.equal(res.headers.get('X-Robots-Tag'), 'noindex, nofollow');
+}
+
+describe('isAdminPath (named export)', () => {
+  const admin = [
+    '/admin',
+    '/admin/',
+    '/admin/index.html',
+    '/admin.html',
+    '/ADMIN/',
+    '/%61dmin',
+    '/%2561dmin', // double-encoded
+    '//admin',
+    '\\admin',
+    '/api/admin/preorders',
+    '/API/ADMIN/preorders',
+    '/api/%61dmin/preorders',
+    '/api//admin/preorders',
+    '/api%2Fadmin/preorders',
+  ];
+  const notAdmin = ['/', '/administrator', '/api/preorders', '/api/administer', '/static/admin.png', '/api'];
+  for (const p of admin) test(`treats ${p} as admin`, () => assert.equal(isAdminPath(p), true));
+  for (const p of notAdmin) test(`treats ${p} as public`, () => assert.equal(isAdminPath(p), false));
+
+  test(
+    'treats /%61dmin/%ZZ as admin when another part of the path cannot be decoded',
+    () => {
+      assert.equal(isAdminPath('/%61dmin/%ZZ'), true);
+      assert.equal(isAdminPath('/%61dmin/index.html%C0'), true);
+    },
+  );
+});
+
+describe('worker: transport and headers', () => {
+  test('redirects http to https for a public host with 301', async () => {
+    const { res, stubs } = await call('/dat-hang?x=1', {}, makeEnv(), 'http://may.example.com');
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('Location'), 'https://may.example.com/dat-hang?x=1');
+    assert.equal(stubs.assetRequests.length, 0);
+  });
+
+  test('redirects http admin paths before the gate', async () => {
+    const { res } = await call('/admin', {}, makeEnv(), 'http://may.example.com');
+    assert.equal(res.status, 301);
+    assert.equal(res.headers.get('Location'), 'https://may.example.com/admin');
+  });
+
+  for (const origin of ['http://localhost:8787', 'http://127.0.0.1:8787', 'http://[::1]:8787', 'http://may.localhost']) {
+    test(`does not redirect ${origin}`, async () => {
+      const { res } = await call('/', {}, makeEnv(), origin);
+      assert.equal(res.status, 200);
+    });
+  }
+
+  test('serves public pages from ASSETS with security headers but no admin headers', async () => {
+    const { res, stubs } = await call('/');
+    assert.equal(res.status, 200);
+    assert.equal(await res.text(), 'asset');
+    assert.deepEqual(stubs.assetRequests, [`${ORIGIN}/`]);
+    assertSecurityHeaders(res);
+    assert.equal(res.headers.get('Cache-Control'), null);
+    assert.equal(res.headers.get('X-Robots-Tag'), null);
+  });
+
+  test('answers an unknown /api route with 404 JSON and security headers', async () => {
+    const { res, stubs } = await call('/api/khong-ton-tai');
+    assert.equal(res.status, 404);
+    assert.match(res.headers.get('Content-Type') ?? '', /application\/json/);
+    assert.deepEqual(await json(res), { error: 'Không tìm thấy.' });
+    assertSecurityHeaders(res);
+    assert.equal(stubs.assetRequests.length, 0);
+  });
+
+  test('answers GET /api/preorders (wrong method) with 404 JSON', async () => {
+    const { res } = await call('/api/preorders');
+    assert.equal(res.status, 404);
+    assert.deepEqual(await json(res), { error: 'Không tìm thấy.' });
+  });
+});
+
+describe('worker: admin gate', () => {
+  const gated = [
+    '/admin',
+    '/admin/',
+    '/admin/index.html',
+    '/api/admin/preorders',
+    '/api/admin/preorders.csv',
+    '/%61dmin',
+    '//admin',
+    '/ADMIN/',
+    '/api/%61dmin/preorders',
+    '/API/ADMIN/preorders',
+  ];
+
+  for (const path of gated) {
+    test(`answers ${path} without a token with 401, no-store and noindex`, async () => {
+      const { res, stubs } = await call(path);
+      assert.equal(res.status, 401);
+      assert.ok((await json(res)).error);
+      assertAdminHeaders(res);
+      assert.equal(stubs.assetRequests.length, 0, 'ASSETS must not be reached');
+    });
+  }
+
+  test('answers PATCH /api/admin/preorders/1 without a token with 401', async () => {
+    const { res, stubs } = await call('/api/admin/preorders/1', postJson('{"status":"done"}', {}));
+    assert.equal(res.status, 401);
+    assert.equal(stubs.binds.length, 0);
+  });
+
+  test('answers a garbage token with 401', async () => {
+    const { res } = await call('/api/admin/preorders', { headers: { 'Cf-Access-Jwt-Assertion': 'not.a.jwt' } });
+    assert.equal(res.status, 401);
+    assertAdminHeaders(res);
+  });
+
+  test('answers 503 (fail closed) when auth is not configured', async () => {
+    const { res, stubs } = await call('/admin', {}, makeEnv({ auth: false }));
+    assert.equal(res.status, 503);
+    assertAdminHeaders(res);
+    assert.equal(stubs.assetRequests.length, 0);
+  });
+
+  test(
+    'gates /%61dmin/%ZZ even though part of the path cannot be decoded',
+    async () => {
+      const { res, stubs } = await call('/%61dmin/%ZZ');
+      assert.equal(res.status, 401);
+      assert.equal(stubs.assetRequests.length, 0);
+    },
+  );
+});
+
+describe('worker: POST /api/preorders', () => {
+  test('answers malformed JSON with 400', async () => {
+    const { res, stubs } = await call('/api/preorders', postJson('{"name": '));
+    assert.equal(res.status, 400);
+    assert.deepEqual(await json(res), { error: 'Dữ liệu gửi lên không phải JSON hợp lệ.' });
+    assertSecurityHeaders(res);
+    assert.equal(stubs.binds.length, 0);
+  });
+
+  test('answers a body over 8 KB with 413 (declared Content-Length)', async () => {
+    const big = JSON.stringify({ ...validOrder, note: 'x'.repeat(9000) });
+    const { res, stubs } = await call('/api/preorders', postJson(big));
+    assert.equal(res.status, 413);
+    assert.deepEqual(await json(res), { error: 'Dữ liệu gửi lên quá lớn.' });
+    assert.equal(stubs.binds.length, 0);
+  });
+
+  test('answers a streamed body over 8 KB with 413 (no Content-Length)', async () => {
+    const chunk = new TextEncoder().encode('x'.repeat(4096));
+    const body = new ReadableStream<Uint8Array>({
+      start(ctrl) {
+        for (let i = 0; i < 3; i++) ctrl.enqueue(chunk);
+        ctrl.close();
+      },
+    });
+    const init = { method: 'POST', body, duplex: 'half' } as RequestInit;
+    const { res } = await call('/api/preorders', init);
+    assert.equal(res.status, 413);
+  });
+
+  test('answers 429 when the limiter says no, before reading the body', async () => {
+    const stubs = makeEnv({ limiterSuccess: false });
+    const { res } = await call('/api/preorders', postJson('{not json', { 'Cf-Connecting-Ip': '203.0.113.7' }), stubs);
+    assert.equal(res.status, 429);
+    assert.match((await json(res)).error, /đợi một phút/);
+    assert.deepEqual(stubs.limiterKeys, ['203.0.113.7']);
+    assertSecurityHeaders(res);
+  });
+
+  test('counts a request without Cf-Connecting-Ip under the key "local"', async () => {
+    const stubs = makeEnv();
+    await call('/api/preorders', postJson('{}'), stubs);
+    assert.deepEqual(stubs.limiterKeys, ['local']);
+  });
+
+  test('answers an invalid order with 400 and fieldErrors', async () => {
+    const { res, stubs } = await call('/api/preorders', postJson(JSON.stringify({ ...validOrder, phone: '12345', quantity: 0 })));
+    assert.equal(res.status, 400);
+    const body = await json(res);
+    assert.equal(body.error, 'Vui lòng kiểm tra lại các ô được đánh dấu.');
+    assert.deepEqual(Object.keys(body.fieldErrors).sort(), ['phone', 'quantity']);
+    assert.equal(stubs.binds.length, 0);
+  });
+
+  test('stores a valid order and answers 201 with a MAY- code', async () => {
+    const stubs = makeEnv({ dbResults: [{ id: 41 }] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify({ ...validOrder, address: 'ignored', note: '' })), stubs);
+    assert.equal(res.status, 201);
+    const body = await json(res);
+    assert.equal(body.id, 41);
+    assert.match(body.code, /^MAY-[A-Z0-9]{6}$/);
+    assert.ok(!Number.isNaN(Date.parse(body.createdAt)));
+    assert.equal(stubs.binds.length, 1);
+    const [code, name, phone, box, quantity, pickupDate, method, address, note, createdAt] = stubs.binds[0];
+    assert.deepEqual(
+      [code, name, phone, box, quantity, pickupDate, method, address, note, createdAt],
+      [body.code, 'Nguyễn Thị Mây', '0901234567', 'hop-sum-vay', 2, '2027-01-25', 'pickup', null, null, body.createdAt],
+    );
+  });
+
+  test('draws a new code after a UNIQUE collision', async () => {
+    const stubs = makeEnv({ dbResults: [new Error('D1_ERROR: UNIQUE constraint failed: preorders.code'), { id: 42 }] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder)), stubs);
+    assert.equal(res.status, 201);
+    assert.equal(stubs.binds.length, 2);
+  });
+
+  test('answers 500 JSON with security headers when the DB fails otherwise', async (t) => {
+    t.mock.method(console, 'error', () => {});
+    const stubs = makeEnv({ dbResults: [new Error('D1_ERROR: disk full')] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder)), stubs);
+    assert.equal(res.status, 500);
+    assert.deepEqual(await json(res), { error: 'Có lỗi xảy ra, vui lòng thử lại.' });
+    assertSecurityHeaders(res);
+  });
+
+  test('accepts orders when no limiter is bound', async () => {
+    const stubs = makeEnv({ limiter: false, dbResults: [{ id: 1 }] });
+    const { res } = await call('/api/preorders', postJson(JSON.stringify(validOrder)), stubs);
+    assert.equal(res.status, 201);
+  });
+});
