@@ -89,7 +89,10 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
     if (!first) return;
     const el = formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`);
     el?.focus({ preventScroll: true });
-    el?.closest('[data-field]')?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    el?.closest('[data-field]')?.scrollIntoView({
+      block: 'center',
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   };
 
   const submit = async (e: FormEvent) => {
@@ -193,7 +196,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
 
       <Field name="phone" label="Số điện thoại" hint="Tiệm gọi số này để xác nhận đơn." error={errors.phone}>
         {(p) => (
-          <input {...p} type="tel" inputMode="numeric" autoComplete="tel" value={draft.phone} onChange={(e) => set('phone', e.target.value)} placeholder="0901 234 567" />
+          <input {...p} type="tel" inputMode="numeric" autoComplete="tel" value={draft.phone} onChange={(e) => set('phone', e.target.value)} placeholder="VD: 09xx xxx xxx" />
         )}
       </Field>
 
@@ -203,7 +206,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
           {BOXES.map((b) => (
             <label
               key={b.id}
-              className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-2 bg-white px-4 py-3 transition-colors ${
+              className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-2 bg-white px-3 py-3 transition-colors sm:px-4 ${
                 draft.box === b.id ? 'border-red shadow-[0_0_0_3px_var(--may-gold-soft)]' : errors.box ? 'border-red/60' : 'border-ink/15 hover:border-red/50'
               }`}
             >
@@ -218,24 +221,26 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
                 className="size-5 shrink-0 accent-red"
               />
               <span className="min-w-0 flex-1">
-                <span className="block font-semibold">{b.name}</span>
+                <span className="flex flex-wrap items-baseline justify-between gap-x-3">
+                  <span className="font-semibold">{b.name}</span>
+                  <span className="font-bold text-red-dark">{formatVnd(b.price)}</span>
+                </span>
                 <span className="block text-sm text-ink/70">{b.contents.join(' · ')}</span>
               </span>
-              <span className="shrink-0 rounded-full bg-gold px-2.5 py-1 text-sm font-bold text-ink">{formatVnd(b.price)}</span>
             </label>
           ))}
         </div>
         <ErrorText id="box-error" text={errors.box} />
       </fieldset>
 
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Field name="quantity" label="Số hộp" hint={`1 đến ${MAX_QUANTITY} hộp mỗi đơn.`} error={errors.quantity}>
           {(p) => (
             <div className="flex items-stretch gap-2">
               <StepButton label="Bớt một hộp" disabled={qty <= 1} onClick={() => set('quantity', String(Math.max(1, (Number.isFinite(qty) ? qty : 1) - 1)))}>
                 −
               </StepButton>
-              <input {...p} type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} step={1} value={draft.quantity} onChange={(e) => set('quantity', e.target.value)} className={`${p.className} text-center`} />
+              <input {...p} type="number" inputMode="numeric" min={1} max={MAX_QUANTITY} step={1} value={draft.quantity} onChange={(e) => set('quantity', e.target.value)} className={`${p.className} min-w-16 px-2 text-center`} />
               <StepButton label="Thêm một hộp" disabled={qty >= MAX_QUANTITY} onClick={() => set('quantity', String(Math.min(MAX_QUANTITY, (Number.isFinite(qty) ? qty : 0) + 1)))}>
                 +
               </StepButton>
@@ -252,19 +257,19 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
         <div className="grid grid-cols-2 gap-2.5">
           {(
             [
-              ['pickup', 'Tự đến lấy', 'Tại tiệm, quận 3'],
+              ['pickup', 'Tự đến lấy', 'Tại tiệm, Kỳ Đồng'],
               ['delivery', 'Giao tận nơi', 'Trong TP.HCM'],
             ] as const
           ).map(([value, title, sub]) => (
             <label
               key={value}
-              className={`flex min-h-14 cursor-pointer items-center gap-3 rounded-xl border-2 bg-white px-4 py-3 ${
+              className={`flex min-h-14 cursor-pointer items-center gap-2 rounded-xl border-2 bg-white px-3 py-3 sm:gap-3 sm:px-4 ${
                 draft.method === value ? 'border-red shadow-[0_0_0_3px_var(--may-gold-soft)]' : 'border-ink/15 hover:border-red/50'
               }`}
             >
               <input type="radio" name="method" value={value} checked={draft.method === value} onChange={() => set('method', value)} className="size-5 shrink-0 accent-red" />
               <span className="min-w-0">
-                <span className="block font-semibold">{title}</span>
+                <span className="block font-semibold whitespace-nowrap">{title}</span>
                 <span className="block text-sm text-ink/70">{sub}</span>
               </span>
             </label>
@@ -320,7 +325,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
         <button
           type="submit"
           disabled={sending}
-          className="inline-flex min-h-12 items-center justify-center rounded-full bg-red px-7 text-[17px] font-bold text-cream shadow-[0_3px_0_var(--may-red-dark)] transition hover:bg-red-dark active:translate-y-px disabled:opacity-70"
+          className="inline-flex min-h-12 items-center justify-center rounded-full bg-red px-7 text-[17px] font-bold whitespace-nowrap text-cream shadow-[0_3px_0_var(--may-red-dark)] transition hover:bg-red-dark active:translate-y-px disabled:opacity-70"
         >
           {sending ? 'Đang gửi…' : 'Gửi đơn đặt trước'}
         </button>
@@ -330,7 +335,7 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
 }
 
 const inputClass =
-  'block w-full min-w-0 rounded-xl border-2 border-ink/15 bg-white px-4 py-3 text-[16px] text-ink placeholder:text-ink/40 focus:border-red focus:outline-none aria-[invalid=true]:border-red aria-[invalid=true]:bg-red/5';
+  'block w-full min-w-0 rounded-xl border-2 border-ink/15 bg-white px-4 py-3 text-[16px] text-ink placeholder:text-ink/40 focus:border-red focus:outline-none focus-visible:ring-4 focus-visible:ring-gold-soft aria-[invalid=true]:border-red aria-[invalid=true]:bg-red/5';
 
 interface FieldProps {
   name: keyof FieldErrors;
@@ -384,7 +389,7 @@ function StepButton({ label, disabled, onClick, children }: { label: string; dis
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="inline-flex w-12 shrink-0 items-center justify-center rounded-xl border-2 border-ink/15 bg-white text-xl font-bold text-red-dark hover:border-red disabled:opacity-40"
+      className="inline-flex w-12 shrink-0 items-center justify-center rounded-xl border-2 border-ink/15 bg-white text-xl font-bold text-red-dark hover:border-red disabled:cursor-not-allowed disabled:opacity-60"
     >
       {children}
     </button>

@@ -59,14 +59,27 @@ app.use('*', async (c, next) => {
     // Before anything else, whatever the route: an admin path needs a valid admin.
     const gate = await requireAdmin(c, async () => {});
     if (gate) {
-      applySecurityHeaders(gate.headers, true);
-      return gate;
+      // A person opening /admin in a browser gets a readable page; API callers keep JSON.
+      const wantsHtml = !url.pathname.toLowerCase().includes('/api') && (c.req.header('Accept') ?? '').includes('text/html');
+      const res = wantsHtml ? await deniedPage(gate) : gate;
+      applySecurityHeaders(res.headers, true);
+      return res;
     }
   }
   await next();
   c.res = new Response(c.res.body, c.res); // asset responses have immutable headers
   applySecurityHeaders(c.res.headers, admin);
 });
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
+
+/** Branded 401/403/503 page for browsers; same status as the JSON answer. */
+async function deniedPage(gate: Response): Promise<Response> {
+  const { error } = (await gate.json().catch(() => ({}))) as { error?: string };
+  const title = gate.status === 403 ? 'Tài khoản không có quyền' : gate.status === 503 ? 'Chưa cấu hình đăng nhập' : 'Cần đăng nhập';
+  const html = `<!doctype html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex, nofollow"><title>${title} · Tiệm bánh Mây</title><link rel="icon" href="/favicon.svg" type="image/svg+xml"><style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#fff8ec;color:#2a1a14;font:16px/1.55 system-ui,sans-serif;padding:24px;box-sizing:border-box}main{max-width:420px;width:100%;background:#fff;border:2px solid #b3261e;border-radius:20px;padding:28px;text-align:center;box-shadow:0 0 0 6px #fff8ec,0 0 0 8px #e0a526}img{width:56px;height:56px}h1{color:#7a1712;font-size:22px;margin:14px 0 6px}p{margin:0 0 18px;color:#2a1a14cc}a{display:inline-flex;min-height:44px;align-items:center;padding:0 20px;border-radius:999px;background:#b3261e;color:#fff8ec;font-weight:700;text-decoration:none}a:focus-visible{outline:3px solid #7a1712;outline-offset:3px}</style></head><body><main><img src="/img/logo-may.svg" alt="" width="56" height="56"><h1>${title}</h1><p>${escapeHtml(error ?? '')}</p><a href="/">Về trang Tiệm bánh Mây</a></main></body></html>`;
+  return new Response(html, { status: gate.status, headers: { 'Content-Type': 'text/html; charset=utf-8' } });
+}
 
 function applySecurityHeaders(h: Headers, admin: boolean) {
   h.set('X-Content-Type-Options', 'nosniff');
@@ -81,15 +94,18 @@ function applySecurityHeaders(h: Headers, admin: boolean) {
 
 // ---- Public ----
 
-/** Six letters/digits from the crypto RNG: not guessable, not derived from the row id. */
+/**
+ * Six characters from the crypto RNG: not guessable, not derived from the row id.
+ * No I, L, O, 0, 1: customers read the code to the shop over the phone.
+ */
 function orderCode(): string {
-  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
+  const alphabet = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; // 31 characters
   const out: string[] = [];
   const bytes = new Uint8Array(12);
   while (out.length < 6) {
     crypto.getRandomValues(bytes);
     for (const b of bytes) {
-      if (b < 252 && out.length < 6) out.push(alphabet[b % 36]); // 252 = 7 * 36, no modulo bias
+      if (b < 248 && out.length < 6) out.push(alphabet[b % 31]); // 248 = 8 * 31, no modulo bias
     }
   }
   return `MAY-${out.join('')}`;

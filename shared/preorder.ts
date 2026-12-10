@@ -17,14 +17,14 @@ export const BOXES = [
     id: 'hop-sum-vay',
     name: 'Hộp Sum Vầy',
     price: 590_000,
-    contents: ['12 bánh quy', '2 hũ mứt', '1 trà ô long'],
+    contents: ['12 bánh quy bơ', '2 hũ mứt', '1 trà ô long'],
     blurb: 'Vừa cho một nhà quây quần bên ấm trà chiều mùng Một.',
   },
   {
     id: 'hop-phu-quy',
     name: 'Hộp Phú Quý',
     price: 890_000,
-    contents: ['Hộp gỗ', '16 bánh', '3 hũ mứt', 'trà', 'thiệp viết tay'],
+    contents: ['16 bánh quy bơ', '3 hũ mứt', '1 trà ô long', 'Thiệp viết tay', 'Hộp gỗ giữ lại được'],
     blurb: 'Hộp gỗ giữ lại được, thiệp viết tay theo lời bạn dặn.',
   },
 ] as const;
@@ -70,10 +70,12 @@ export const preorderSchema = z
   .object({
     name: text('họ tên')
       .trim()
+      .min(1, 'Vui lòng nhập họ tên.')
       .min(2, 'Họ tên cần ít nhất 2 ký tự.')
       .max(80, 'Họ tên tối đa 80 ký tự.'),
     phone: text('số điện thoại')
       .trim()
+      .min(1, 'Vui lòng nhập số điện thoại.')
       .regex(/^0\d{9}$/, 'Số di động gồm 10 chữ số, bắt đầu bằng 0 (VD 0901234567).'),
     box: z.enum(BOX_IDS, { error: 'Vui lòng chọn một hộp quà.' }),
     quantity: z
@@ -82,6 +84,7 @@ export const preorderSchema = z
       .min(1, 'Đặt ít nhất 1 hộp.')
       .max(MAX_QUANTITY, `Mỗi đơn tối đa ${MAX_QUANTITY} hộp, cần nhiều hơn xin gọi tiệm.`),
     pickupDate: text('ngày nhận')
+      .min(1, 'Vui lòng chọn ngày nhận.')
       .refine(isCalendarDay, 'Ngày nhận chưa đúng định dạng.')
       .refine((d) => d >= PICKUP_FIRST && d <= PICKUP_LAST, 'Tiệm giao và nhận hàng từ 20/01 đến 05/02/2027.'),
     method: z.enum(METHODS, { error: 'Vui lòng chọn cách nhận hàng.' }),

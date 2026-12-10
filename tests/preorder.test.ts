@@ -63,7 +63,9 @@ describe('preorderSchema', () => {
 
   describe('name', () => {
     test('rejects a name shorter than 2 characters', () => rejects({ name: 'A' }, 'name', /ít nhất 2/));
-    test('rejects a name that is only spaces', () => rejects({ name: '   ' }, 'name', /ít nhất 2/));
+    test('asks for a name when it is only spaces', () => rejects({ name: '   ' }, 'name', /Vui lòng nhập họ tên/));
+    test('asks for a phone number when it is empty', () => rejects({ phone: '' }, 'phone', /Vui lòng nhập số điện thoại/));
+    test('asks for a pickup date when it is empty', () => rejects({ pickupDate: '' }, 'pickupDate', /Vui lòng chọn ngày nhận/));
     test('accepts a name of exactly 80 characters', () => assert.equal(parse({ name: 'a'.repeat(80) }).success, true));
     test('rejects a name longer than 80 characters', () => rejects({ name: 'a'.repeat(81) }, 'name', /tối đa 80/));
     test('rejects a missing name', () => rejects({ name: undefined }, 'name', /họ tên/));

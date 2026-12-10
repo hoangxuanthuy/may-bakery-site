@@ -10,5 +10,6 @@
   <circle cx="240" cy="111" r="9" fill="#7A1712"/>
   <g transform="translate(150 236)"><circle r="22" fill="#F7E3A3" stroke="#E0A526" stroke-width="3"/><circle r="12" fill="none" stroke="#E0A526" stroke-width="2" stroke-dasharray="3 4"/></g>
   <g transform="translate(316 230)"><rect x="-20" y="-26" width="40" height="46" rx="8" fill="#F7E3A3" stroke="#E0A526" stroke-width="3"/><rect x="-22" y="-32" width="44" height="10" rx="3" fill="#B3261E"/></g>
-  <text x="240" y="268" text-anchor="middle" font-family="Be Vietnam Pro, sans-serif" font-weight="700" font-size="22" fill="#7A1712">An Nhiên</text>
+  <rect x="178" y="258" width="124" height="34" rx="8" fill="#FFF8EC" stroke="#E0A526" stroke-width="2"/>
+  <text x="240" y="282" text-anchor="middle" font-family="Be Vietnam Pro, sans-serif" font-weight="700" font-size="22" fill="#7A1712">An Nhiên</text>
 </svg>

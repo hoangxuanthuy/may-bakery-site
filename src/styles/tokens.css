@@ -38,5 +38,8 @@ html {
   scroll-behavior: smooth;
 }
 body { margin: 0; overflow-wrap: anywhere; }
-:focus-visible { outline: 3px solid var(--may-gold); outline-offset: 2px; }
+@layer base {
+  :focus-visible { outline: 3px solid var(--may-red-dark); outline-offset: 2px; }
+  header :focus-visible, footer :focus-visible { outline-color: var(--may-cream); }
+}
 @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
