@@ -100,7 +100,7 @@ Mọi lỗi trả JSON `{ error }` với câu tiếng Việt. Đường dẫn `/
 
 | Method + đường dẫn | Quyền | Thành công | Lỗi |
 |---|---|---|---|
-| `POST /api/preorders` | Công khai | `201 { id, code, createdAt }` | `400` sai dữ liệu hoặc JSON hỏng, `413` body > 8 KB, `429` gửi quá nhanh |
+| `POST /api/preorders` | Công khai | `201 { id, code, createdAt }` | `400` sai dữ liệu hoặc JSON hỏng, `413` body > 8 KB, `415` không phải JSON, `429` gửi quá nhanh |
 | `GET /api/admin/preorders` | Admin | `200 { preorders: [...], actor }`, mới nhất trước, tối đa 5000 đơn | `401`, `403`, `503` |
 | `GET /api/admin/preorders.csv` | Admin | `200 text/csv; charset=utf-8`, có BOM, tải về `don-dat-truoc-YYYY-MM-DD.csv` | `401`, `403`, `503` |
 | `PATCH /api/admin/preorders/:id` | Admin | `200 { preorder }`, `updatedBy` = email trong token | `400` status sai, `404` không có đơn, `413`, `401`, `403`, `503` |
@@ -134,7 +134,7 @@ curl -i http://localhost:8787/api/admin/preorders
 
 ## Dữ liệu
 
-Một bảng, `migrations/0001_preorders.sql`:
+Một bảng, `migrations/0001_preorders.sql` và `0002_unit_price.sql`:
 
 | Cột | Kiểu | Ghi chú |
 |---|---|---|
@@ -143,6 +143,7 @@ Một bảng, `migrations/0001_preorders.sql`:
 | `name`, `phone` | TEXT | |
 | `box` | TEXT | `CHECK` trong 3 mã hộp |
 | `quantity` | INTEGER | `CHECK` 1–50 |
+| `unit_price` | INTEGER | Giá một hộp (VND) lúc khách đặt. Giá trong catalogue có thể đổi trước Tết, tổng tiền của đơn cũ thì không |
 | `pickup_date` | TEXT | `YYYY-MM-DD` |
 | `method` | TEXT | `CHECK` `pickup`/`delivery` |
 | `address`, `note` | TEXT NULL | `address` chỉ có khi giao tận nơi |
@@ -161,16 +162,22 @@ Ràng buộc `CHECK` lặp lại luật của zod để dữ liệu sai không v
 | Fail closed (`503`) khi thiếu cấu hình | Quên biến môi trường khi deploy là lỗi hay gặp nhất, không được biến thành "ai cũng vào được" |
 | Cổng admin chạy trên đường dẫn đã chuẩn hoá, trước router và file tĩnh | Access so đường dẫn theo nghĩa đen, còn Hono giải mã `%xx` khi định tuyến. `run_worker_first` để `/admin/index.html` không bao giờ được trả thẳng |
 | Rate limit trước khi validate | Nếu đếm sau, kẻ spam gửi body sai mãi mà không bao giờ chạm giới hạn |
-| Giới hạn body 8 KB, đọc thành buffer rồi mới parse | Đơn thật dưới 1 KB; body lớn hoặc JSON hỏng trả `413`/`400`, không bao giờ `500` |
-| CSV: BOM UTF-8, CRLF, mọi ô trong ngoặc kép, ô bắt đầu bằng `= + - @ \t \r` được thêm `'` ở đầu | Excel đọc đúng tiếng Việt; ghi chú như `=HYPERLINK(...)` hiện thành chữ, không chạy thành công thức (CSV injection). Áp cho mọi cột, kể cả SĐT `+84...` |
-| Header bảo mật trên mọi response: `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy` | Chặn MIME sniffing, clickjacking, rò URL qua Referer |
+| Chỉ nhận `Content-Type: application/json` (khác thì `415`) | Form hay `fetch` `no-cors` từ site khác chỉ gửi được `text/plain` mà không cần preflight; bắt buộc JSON thì trình duyệt phải preflight, và Worker không trả CORS nên site khác không đặt đơn hộ được |
+| Giới hạn body 8 KB, đọc từng chunk và dừng ngay khi vượt | Đơn thật dưới 1 KB; body chunked không có `Content-Length` cũng bị cắt ở 8 KB thay vì đọc hết vào bộ nhớ. Body lớn hoặc JSON hỏng trả `413`/`400`, không bao giờ `500` |
+| CSV: BOM UTF-8, CRLF, mọi ô trong ngoặc kép, ô bắt đầu bằng `= + - @ \t \r` được thêm `'` ở đầu | Excel đọc đúng tiếng Việt; ghi chú như `=HYPERLINK(...)` hiện thành chữ, không chạy thành công thức (CSV injection). Áp cho mọi cột. Ngày giờ ghi theo giờ Việt Nam (`10/12/2026 22:13`), có cột đơn giá và thành tiền |
+| Header bảo mật trên mọi response (kể cả redirect và lỗi): `X-Content-Type-Options: nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, `X-Frame-Options: DENY`, `Permissions-Policy`, `Content-Security-Policy` (chỉ cùng origin, `frame-ancestors 'none'`, `object-src 'none'`) | Chặn MIME sniffing, clickjacking, rò URL qua Referer; CSP là lưới an toàn nếu sau này có chỗ chèn chữ của khách thành HTML |
 | Mọi response admin, kể cả `401/403/503`: `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` | Không để proxy hay trình duyệt cache dữ liệu khách, không để công cụ tìm kiếm index trang admin |
 | `preview_urls = false`, `http` → `https` (301/308) | Preview URL là hostname khác mà Access không che; workers.dev nhận cả http |
 | Mã đơn ngẫu nhiên, không suy ra từ `id` | Không đoán được mã đơn của người khác, không lộ số lượng đơn |
 | Không có secret trong repo | `.dev.vars`, `.env*` nằm trong `.gitignore`; file client Keycloak đã xoá secret; secret khi deploy đặt bằng `cf`/dashboard |
 | Log không bao giờ chứa body hay token | Body có SĐT và địa chỉ khách; `onError` chỉ ghi method, path và thông điệp lỗi |
 
-Hạn chế đã biết: chưa đặt `Content-Security-Policy`; danh sách admin trả tối đa 5000 đơn, không phân trang (đủ cho quy mô một tiệm trong một mùa Tết).
+Hạn chế đã biết:
+
+- Danh sách admin trả tối đa 5000 đơn, không phân trang (đủ cho một tiệm trong một mùa Tết).
+- Excel tự đoán kiểu ô nên SĐT `0901234567` trong CSV hiện thành `901234567`. Không ghi dạng `="0901234567"` vì ô bắt đầu bằng `=` chính là mẫu CSV injection mà file này cam kết không có; cách đúng là Data → From Text/CSV và chọn cột SĐT là Text, hoặc xuất `.xlsx` sau này.
+- Rate limit theo IP; một khối IPv6 /64 đổi được nhiều địa chỉ. Đủ cho bài tập, khách thật nên thêm Turnstile.
+- Ngày nhận chỉ kiểm trong khoảng 20/01–05/02/2027, chưa chặn ngày đã qua khi đang trong mùa.
 
 ## Biến môi trường và binding
 
@@ -232,7 +239,7 @@ Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node �
 | `tests/csv.test.ts` | Ô CSV: ngoặc kép, ký tự công thức ở mọi cột, BOM, CRLF, nhãn tiếng Việt |
 | `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON |
 
-Hiện có 152 test, chạy dưới 1 giây.
+Hiện có 154 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
 
 
 ## Deploy
