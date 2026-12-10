@@ -23,8 +23,8 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Type check (app, worker, tests)
-        run: npm run lint && npx tsc -p tests/tsconfig.json --noEmit
+      - name: Type check (app, worker, tests, config)
+        run: npm run typecheck
       - name: Unit tests
         run: npm test
       - name: Build

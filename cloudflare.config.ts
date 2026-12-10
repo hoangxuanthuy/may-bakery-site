@@ -11,7 +11,8 @@ import { bindings, defineConfig } from 'cf/config';
  * is signed by Cloudflare Access (not Keycloak directly), so the issuer and keys are the Zero Trust
  * team domain and the audience is the Access application's AUD tag. Keycloak
  * (https://auth.dsai.vn/realms/training, client may-thuy-admin) is the IdP behind Access.
- * Placeholders below keep /admin closed (every token fails verification -> 401) until filled.
+ * Placeholders below keep /admin closed until filled: the <team> URL does not parse, so the
+ * Worker has no auth config and answers every admin request with 503 (fail closed).
  */
 export default defineConfig({
   worker: {
@@ -37,7 +38,7 @@ export default defineConfig({
       DB: bindings.d1({
         name: 'may-bakery-db',
         // Before deploy: real id from `npx wrangler d1 create may-bakery-db` (also paste it into wrangler.toml),
-        // then apply migrations remotely: `cf d1 migrations apply <id> --dir migrations`.
+        // then apply migrations remotely: `npm run db:migrate:remote`.
         id: '00000000-0000-0000-0000-000000000000',
       }),
       // 20 order submissions per 60 s per IP. Same namespace id as wrangler.toml.

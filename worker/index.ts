@@ -262,7 +262,8 @@ async function allPreorders(db: D1Database): Promise<Preorder[]> {
 admin.get('/preorders', async (c) => c.json({ preorders: await allPreorders(c.env.DB), actor: c.get('actor') }));
 
 admin.get('/preorders.csv', async (c) => {
-  const day = new Date().toISOString().slice(0, 10);
+  // Vietnam date, like the timestamps inside the file (UTC would say yesterday before 07:00).
+  const day = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date());
   return c.body(preordersCsv(await allPreorders(c.env.DB)), 200, {
     'Content-Type': 'text/csv; charset=utf-8',
     'Content-Disposition': `attachment; filename="don-dat-truoc-${day}.csv"`,

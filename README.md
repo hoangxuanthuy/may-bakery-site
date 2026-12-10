@@ -53,7 +53,7 @@ flowchart LR
 | Dữ liệu | D1 (SQLite) | Migration trong `migrations/` |
 | Chống spam | Rate Limiting binding | 20 lần gửi / 60 giây / IP, đếm trước khi validate |
 | Xác thực admin | Cloudflare Access (IdP: Keycloak OIDC), `jose` | Worker verify JWT của Access: chữ ký, `iss`, `aud`, `exp`, rồi so email với allow-list |
-| Deploy | `cf` CLI | `cloudflare.config.ts` + `wrangler.config.ts`; `wrangler.toml` chỉ dùng khi chạy local |
+| Deploy | `cf` CLI | `cloudflare.config.ts` + `wrangler.config.ts`; `wrangler.toml` cho `wrangler dev` và `npm run db:migrate:*` |
 
 ## Luồng request
 
@@ -100,14 +100,14 @@ Cổng admin (`worker/admin-auth.ts`) chạy cho mọi đường dẫn mà `isAd
 
 ## API
 
-Mọi lỗi trả JSON `{ error }` với câu tiếng Việt. Đường dẫn `/api/*` không tồn tại: `404` JSON.
+Mọi lỗi của `/api/*` trả JSON `{ error }` với câu tiếng Việt; trình duyệt mở `/admin` mà bị chặn thì nhận trang HTML cùng mã lỗi. Đường dẫn `/api/*` không tồn tại: `404` JSON.
 
 | Method + đường dẫn | Quyền | Thành công | Lỗi |
 |---|---|---|---|
 | `POST /api/preorders` | Công khai | `201 { id, code, createdAt }` | `400` sai dữ liệu hoặc JSON hỏng, `413` body > 8 KB, `415` không phải JSON, `429` gửi quá nhanh |
 | `GET /api/admin/preorders` | Admin | `200 { preorders: [...], actor }`, mới nhất trước, tối đa 5000 đơn | `401`, `403`, `503` |
 | `GET /api/admin/preorders.csv` | Admin | `200 text/csv; charset=utf-8`, có BOM, tải về `don-dat-truoc-YYYY-MM-DD.csv` | `401`, `403`, `503` |
-| `PATCH /api/admin/preorders/:id` | Admin | `200 { preorder }`, `updatedBy` = email trong token | `400` status sai, `404` không có đơn, `413`, `401`, `403`, `503` |
+| `PATCH /api/admin/preorders/:id` | Admin | `200 { preorder }`, `updatedBy` = email trong token | `400` status sai hoặc JSON hỏng, `404` không có đơn hoặc id không phải số nguyên dương, `413`, `415`, `401`, `403`, `503` |
 | `GET /admin` | Admin | `200` trang quản trị (HTML) | `401`, `403`, `503`; trình duyệt (`Accept: text/html`) nhận trang báo lỗi theo màu tiệm, cùng mã trạng thái |
 
 Body của `POST /api/preorders`:
@@ -173,7 +173,7 @@ Ràng buộc `CHECK` lặp lại luật của zod để dữ liệu sai không v
 | Mọi response admin, kể cả `401/403/503`: `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow` | Không để proxy hay trình duyệt cache dữ liệu khách, không để công cụ tìm kiếm index trang admin |
 | `preview_urls = false`, `http` → `https` (301/308) | Preview URL là hostname khác mà Access không che; workers.dev nhận cả http |
 | Mã đơn ngẫu nhiên, không suy ra từ `id` | Không đoán được mã đơn của người khác, không lộ số lượng đơn |
-| Không có secret trong repo | `.dev.vars`, `.env*` nằm trong `.gitignore`; file client Keycloak đã xoá secret; secret khi deploy đặt bằng `cf`/dashboard |
+| Không có secret trong repo | `.dev.vars`, `.env*` nằm trong `.gitignore`; file client Keycloak không chứa secret; secret khi deploy đặt bằng `cf`/dashboard |
 | Log không bao giờ chứa body hay token | Body có SĐT và địa chỉ khách; `onError` chỉ ghi method, path và thông điệp lỗi |
 
 Hạn chế đã biết:
@@ -181,6 +181,7 @@ Hạn chế đã biết:
 - Danh sách admin trả tối đa 5000 đơn, không phân trang (đủ cho một tiệm trong một mùa Tết).
 - Excel tự đoán kiểu ô nên SĐT `0901234567` trong CSV hiện thành `901234567`. Không ghi dạng `="0901234567"` vì ô bắt đầu bằng `=` chính là mẫu CSV injection mà file này cam kết không có; cách đúng là Data → From Text/CSV và chọn cột SĐT là Text, hoặc xuất `.xlsx` sau này.
 - Rate limit theo IP; một khối IPv6 /64 đổi được nhiều địa chỉ. Đủ cho bài tập, khách thật nên thêm Turnstile.
+- Thiếu binding `PREORDER_LIMITER` thì Worker vẫn nhận đơn, chỉ là không giới hạn tốc độ: chống spam là lớp phụ, không phải cổng quyền như `/admin` (thiếu cấu hình admin thì `503`).
 - Ngày nhận chỉ kiểm trong khoảng 20/01–05/02/2027, chưa chặn ngày đã qua khi đang trong mùa.
 
 ## Biến môi trường và binding
@@ -200,7 +201,7 @@ Hạn chế đã biết:
 
 ## Chạy local
 
-Cần Node ≥ 22.6, Docker (cho Keycloak local).
+Cần Node ≥ 22.18, Docker (cho Keycloak local).
 
 ```bash
 npm install
@@ -230,7 +231,7 @@ Token của `nhanvien` hợp lệ nhưng không có trong `ADMIN_EMAILS`, nên n
 ## Kiểm thử
 
 ```bash
-npm run lint   # tsc cho frontend + tsc -p tsconfig.worker.json cho Worker
+npm run typecheck   # tsc cho frontend, Worker, test và file config (CI chạy đúng lệnh này)
 npm test       # node --test tests/*.test.ts
 ```
 
@@ -248,7 +249,7 @@ Hiện có 156 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone
 
 ## Deploy
 
-Deploy bằng `cf` CLI. `cloudflare.config.ts` khai báo Worker và binding, `wrangler.config.ts` chỉ thư mục assets; `wrangler.toml` chỉ dùng cho `wrangler dev`. **Sửa config thì sửa cả hai bên.**
+Deploy bằng `cf` CLI. `cloudflare.config.ts` khai báo Worker và binding, `wrangler.config.ts` chỉ thư mục assets; `wrangler.toml` dùng cho `wrangler dev` và `npm run db:migrate:*`. **Sửa config thì sửa cả hai bên.**
 
 ```bash
 npx wrangler d1 create may-bakery-db     # lần đầu: chép database id vào cloudflare.config.ts và wrangler.toml

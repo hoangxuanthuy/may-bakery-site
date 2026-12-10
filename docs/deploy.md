@@ -28,7 +28,7 @@ curl -sI https://may-bakery-site.<subdomain>.workers.dev/ | head -1       # 200
 curl -sI http://may-bakery-site.<subdomain>.workers.dev/ | grep -i '^location'   # 301 sang https
 ```
 
-Cho tới khi điền xong bước 4, `/admin` vẫn đóng: `AUTH_AUDIENCE` và `ADMIN_EMAILS` đang là giá trị giữ chỗ, mọi token đều bị từ chối.
+Cho tới khi điền xong bước 4, `/admin` vẫn đóng: URL có `<team>` chưa hợp lệ nên Worker coi như thiếu cấu hình và trả `503` cho mọi request admin.
 
 ## 2. Zero Trust
 

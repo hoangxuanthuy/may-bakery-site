@@ -13,8 +13,9 @@ Ba lỗi đáng nhớ nhất khi làm project, mỗi lỗi theo thứ tự: tri�
 ```ts
 const gate = await requireAdmin(c, async () => {});
 if (gate) {
-  applySecurityHeaders(gate.headers, true);
-  return gate;
+  const res = wantsHtml ? await deniedPage(gate) : gate; // trình duyệt nhận trang HTML, API giữ JSON
+  applySecurityHeaders(res.headers, true);
+  return res;
 }
 ```
 

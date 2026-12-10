@@ -10,7 +10,7 @@
     "dev:frontend": "vite --port 5173",
     "dev:worker": "mkdir -p dist && wrangler dev --port 8787",
     "build": "vite build",
-    "lint": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.worker.json --noEmit && tsc -p tests/tsconfig.json --noEmit && tsc -p tsconfig.node.json --noEmit",
     "test": "node --test tests/*.test.ts",
     "db:migrate:local": "wrangler d1 migrations apply may-bakery-db --local",
     "db:migrate:remote": "wrangler d1 migrations apply may-bakery-db --remote",
@@ -28,6 +28,7 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261208.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^24.19.5",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
