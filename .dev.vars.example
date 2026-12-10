@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `wrangler dev` (never committed). Values here override [vars] in wrangler.toml.
+# No secrets are needed locally: admin auth verifies tokens from the local Keycloak (realm training).
+# Example: let a second fake admin in while testing.
+# ADMIN_EMAILS=quanly@example.com,chutiem@example.com
