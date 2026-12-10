@@ -11,7 +11,7 @@ Giải thích ngắn bằng lời của mình, kèm chỗ dùng trong project v�
 | **`run_worker_first`** | Mọi request vào Worker trước, Worker tự quyết có trả file tĩnh hay không | Không bật thì `/admin/index.html` được trả thẳng, bỏ qua cổng admin |
 | **Binding** | Cách Worker dùng tài nguyên Cloudflare (D1, rate limit, assets, biến) qua đối tượng `env` | Khai báo trong `cloudflare.config.ts` và `wrangler.toml`, kiểu trong `worker/env.ts` |
 | **D1** | Database SQLite do Cloudflare quản lý, gọi qua binding | Bảng `preorders`; migration chạy riêng cho local (`npm run db:migrate:local`) và remote |
-| **Migration** | File SQL đổi schema, chạy theo thứ tự và chỉ chạy một lần | `migrations/0001_preorders.sql`, `0002_unit_price.sql` |
+| **Migration** | File SQL đổi schema, chạy theo thứ tự và chỉ chạy một lần | `migrations/0001_preorders.sql`, `0002_unit_price.sql`, `0003_request_id.sql` |
 | **Rate limit** (giới hạn tần suất) | Giới hạn số request theo một khoá (ở đây là IP) trong một khoảng thời gian | 20 lần gửi đơn / 60 giây / IP; gửi dồn dập quá mức đó thì nhận `429` |
 | **workers.dev / preview URL** | Hostname miễn phí của Worker; preview URL là hostname riêng cho từng phiên bản | `preview_urls = false`, vì Access chỉ che đúng hostname đã cấu hình |
 | **Cloudflare Access (Zero Trust)** | Lớp đăng nhập đứng trước app: chưa đăng nhập thì chuyển tới IdP, đăng nhập rồi thì gắn JWT do Access ký vào header `Cf-Access-Jwt-Assertion` | Bảo vệ `/admin` và `/api/admin` |

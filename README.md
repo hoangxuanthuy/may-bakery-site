@@ -70,6 +70,7 @@ flowchart LR
 3. Đọc body tối đa 8 KB (`Content-Length` khai lớn hơn hoặc body thật lớn hơn: `413`). JSON hỏng: `400`.
 4. Validate bằng `preorderSchema`. Sai: `400 { error, fieldErrors }`, câu báo lỗi tiếng Việt theo từng trường.
 5. Sinh mã `MAY-XXXXXX` từ `crypto.getRandomValues` (không lệch modulo, không suy ra từ `id`; bảng chữ bỏ `I L O 0 1` để khách đọc mã qua điện thoại không nhầm), ghi D1, trả `201 { id, code, createdAt }`. Trùng mã thì bốc lại, tối đa 5 lần.
+6. Chống trùng đơn: form gửi header `Idempotency-Key` (một khoá cho mỗi đơn, đổi khi khách sửa thông tin). Khoá đã có trong D1 thì trả `200` với đơn đã lưu thay vì tạo đơn mới; khoá sai dạng (khác `[A-Za-z0-9-]{8,64}`) thì bỏ qua như không gửi.
 
 **Quản trị (`/admin`, `/api/admin/*`)**
 
@@ -97,6 +98,7 @@ Cổng admin (`worker/admin-auth.ts`) chạy cho mọi đường dẫn mà `isAd
 | Thiếu `AUTH_ISSUER`, `AUTH_AUDIENCE` hoặc `AUTH_JWKS_URL` (hoặc URL JWKS sai dạng) | `503`: fail closed, không bao giờ cho qua khi thiếu cấu hình |
 | Không có header `Cf-Access-Jwt-Assertion` | `401` |
 | Token rác, sai chữ ký, `alg: none` hoặc khác RS256, hết hạn hoặc không có `exp`, sai issuer, sai audience, không có claim `email` | `401` |
+| Không tải được bộ khoá công khai (JWKS) để kiểm chữ ký: hết giờ, lỗi mạng, trả không phải `200` hoặc không phải JSON | `503`: lỗi phía hệ thống, không đổ cho người dùng là đăng nhập sai |
 | Token hợp lệ, email không có trong `ADMIN_EMAILS` | `403` |
 | Token hợp lệ, email được phép | Cho qua, email (chữ thường) thành `actor` |
 
@@ -110,10 +112,10 @@ Mọi lỗi của `/api/*` trả JSON `{ error }` với câu tiếng Việt; tr�
 
 | Method + đường dẫn | Quyền | Thành công | Lỗi |
 |---|---|---|---|
-| `POST /api/preorders` | Công khai | `201 { id, code, createdAt }` | `400` sai dữ liệu hoặc JSON hỏng, `413` body > 8 KB, `415` không phải JSON, `429` gửi quá nhanh |
+| `POST /api/preorders` | Công khai | `201 { id, code, createdAt }`; gửi lại cùng header `Idempotency-Key` thì `200` với đơn đã lưu, không tạo đơn thứ hai | `400` sai dữ liệu hoặc JSON hỏng, `413` body > 8 KB, `415` không phải JSON, `429` gửi quá nhanh |
 | `GET /api/admin/preorders` | Admin | `200 { preorders: [...], actor }`, mới nhất trước, tối đa 5000 đơn | `401`, `403`, `503` |
 | `GET /api/admin/preorders.csv` | Admin | `200 text/csv; charset=utf-8`, có BOM, tải về `don-dat-truoc-YYYY-MM-DD.csv` | `401`, `403`, `503` |
-| `PATCH /api/admin/preorders/:id` | Admin | `200 { preorder }`, `updatedBy` = email trong token | `400` status sai hoặc JSON hỏng, `404` không có đơn hoặc id không phải số nguyên dương, `413`, `415`, `401`, `403`, `503` |
+| `PATCH /api/admin/preorders/:id` | Admin | `200 { preorder }`, `updatedBy` = email trong token | `409 { error, preorder }` khi `from` không còn đúng (đơn đã bị người khác đổi), `400` status sai hoặc JSON hỏng, `404` không có đơn hoặc id không phải số nguyên dương, `413`, `415`, `401`, `403`, `503` |
 | `GET /admin` | Admin | `200` trang quản trị (HTML) | `401`, `403`, `503`; trình duyệt (`Accept: text/html`) nhận trang báo lỗi theo màu tiệm, cùng mã trạng thái |
 
 Body của `POST /api/preorders`:
@@ -130,7 +132,7 @@ Body của `POST /api/preorders`:
 | `note` | Không bắt buộc, tối đa 500 ký tự |
 | `consent` | Phải là `true` |
 
-Body của `PATCH`: `{ "status": "new" | "confirmed" | "done" | "cancelled" }`. Người sửa luôn lấy từ token, không bao giờ từ body.
+Body của `PATCH`: `{ "status": "new" | "confirmed" | "done" | "cancelled", "from"?: <trạng thái đang thấy> }`. Có `from` thì chỉ đổi khi đơn vẫn đang ở trạng thái đó, nên tab cũ không lỡ tay hồi sinh một đơn đã huỷ; trang quản trị luôn gửi `from`. Người sửa luôn lấy từ token, không bao giờ từ body.
 
 ```bash
 # Đặt một đơn (dữ liệu giả)
@@ -144,7 +146,7 @@ curl -i http://localhost:8787/api/admin/preorders
 
 ## Dữ liệu
 
-Một bảng, `migrations/0001_preorders.sql` và `0002_unit_price.sql`:
+Một bảng, `migrations/0001_preorders.sql`, `0002_unit_price.sql`, `0003_request_id.sql`:
 
 | Cột | Kiểu | Ghi chú |
 |---|---|---|
@@ -160,8 +162,9 @@ Một bảng, `migrations/0001_preorders.sql` và `0002_unit_price.sql`:
 | `status` | TEXT | Mặc định `new`; `CHECK` `new`/`confirmed`/`done`/`cancelled` |
 | `created_at` | TEXT | ISO 8601 |
 | `updated_by`, `updated_at` | TEXT NULL | Email admin và thời điểm đổi trạng thái gần nhất |
+| `request_id` | TEXT NULL, UNIQUE | `Idempotency-Key` của lần gửi form; mạng rớt sau khi đơn đã lưu thì bấm gửi lại không tạo đơn trùng |
 
-Ràng buộc `CHECK` lặp lại luật của zod để dữ liệu sai không vào được DB kể cả khi có đường ghi khác. API trả về dạng camelCase (`pickupDate`, `createdAt`, `updatedBy`...).
+Ràng buộc `CHECK` lặp lại luật enum và số của zod (`box`, `quantity`, `method`, `status`, `unit_price`); luật chuỗi (tên, SĐT, ngày, địa chỉ, ghi chú) chỉ kiểm ở Worker. API trả về dạng camelCase (`pickupDate`, `createdAt`, `updatedBy`...).
 
 ## Quyết định bảo mật
 
@@ -246,11 +249,11 @@ Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node �
 | File | Kiểm |
 |---|---|
 | `tests/preorder.test.ts` | Schema đơn hàng: tên, SĐT, hộp, số lượng, ngày có thật và trong khoảng, địa chỉ khi giao, ghi chú, đồng ý |
-| `tests/admin-auth.test.ts` | `checkAdmin` với JWKS giả: thiếu cấu hình → 503; không token, token rác, sai audience/issuer, hết hạn, sai khoá, `kid` lạ, HS256, `alg: none`, thiếu email → 401; ngoài allow-list → 403; email hợp lệ không phân biệt hoa thường |
+| `tests/admin-auth.test.ts` | `checkAdmin` với JWKS giả: thiếu cấu hình hoặc không tải được JWKS → 503; không token, token rác, sai audience/issuer, hết hạn, sai khoá, `kid` lạ, HS256, `alg: none`, thiếu email → 401; ngoài allow-list → 403; email hợp lệ không phân biệt hoa thường |
 | `tests/csv.test.ts` | Ô CSV: ngoặc kép, ký tự công thức ở mọi cột, BOM, CRLF, nhãn tiếng Việt |
-| `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON |
+| `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON; `Idempotency-Key` (gửi lại → `200` đơn cũ, hai bản chạy đua, khoá sai dạng); admin có token thật: danh sách, CSV đặt tên theo ngày Việt Nam, đổi trạng thái, `409` khi tab cũ, id sai → `404`; đường dẫn có `..` sau khi giải mã |
 
-Hiện có 167 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
+Hiện có 179 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
 
 
 ## Deploy
@@ -314,6 +317,7 @@ may-bakery-site/
 │   ├── index.ts               # Hono app: middleware, API public, API admin, assets
 │   ├── admin-auth.ts          # verify JWT (jose), allow-list, 401/403/503
 │   ├── csv.ts                 # xuất CSV có BOM, chống CSV injection
+│   ├── denied-page.ts         # trang báo 401/403/503 cho trình duyệt
 │   └── env.ts                 # kiểu binding và biến môi trường
 ├── migrations/                # SQL cho D1
 ├── tests/                     # unit test (node --test)
