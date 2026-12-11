@@ -57,6 +57,9 @@ export function App() {
         Tới form đặt trước
       </a>
 
+      <p className="bg-gold-bright px-4 py-1.5 text-center text-[13px] leading-snug font-semibold text-lacquer">
+        Trang mẫu cho portfolio, không bán hàng thật: đơn đặt sẽ không được giao.
+      </p>
       <header className="sticky top-0 z-30 border-b-2 border-gold bg-lacquer text-cream">
         <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
           <a href="/" className="flex min-h-11 min-w-0 items-center gap-2.5" aria-label="Tiệm bánh Mây, về đầu trang">
@@ -208,13 +211,10 @@ export function App() {
                 Câu hỏi thường gặp
               </h2>
               <Ornament className="mt-3 w-40 text-gold" />
-              <p className="mt-4 text-ink/80">Không thấy câu bạn cần? Gọi tiệm, cô Mây nghe máy từ 8 giờ sáng.</p>
-              <a
-                href="tel:0901234567"
-                className="mt-5 inline-flex min-h-12 items-center rounded-full border-2 border-red-dark px-6 font-bold text-red-dark transition hover:bg-red-dark hover:text-cream"
-              >
-                Gọi 0901 234 567
-              </a>
+              <p className="mt-4 text-ink/80">Không thấy câu bạn cần? Tiệm thật sẽ để số đường dây nóng ở đây.</p>
+              <p className="mt-4 font-bold text-red-dark">
+                0901 234 567 <span className="text-sm font-normal text-ink/60">(số minh hoạ)</span>
+              </p>
               <GiftBox variant="hop-an-nhien" open className="mt-10 hidden h-auto w-56 -rotate-3 lg:block" />
             </div>
             <div className="self-start divide-y divide-gold/50 rounded-3xl border-2 border-gold/70 bg-white/85 shadow-[0_20px_40px_-30px_rgb(92_14_10/0.5)]">
@@ -246,21 +246,11 @@ export function App() {
               <address className="mt-5 grid gap-2 text-[17px] not-italic">
                 <span>12 Kỳ Đồng, phường Nhiêu Lộc, TP.HCM</span>
                 <span>
-                  Điện thoại{' '}
-                  <a href="tel:0901234567" className="inline-flex min-h-11 items-center font-semibold text-red-dark underline decoration-gold decoration-2 underline-offset-4">
-                    0901 234 567
-                  </a>
+                  Điện thoại <span className="font-semibold text-red-dark">0901 234 567</span>
                 </span>
                 <span>Mở cửa 8:00 – 20:00 mỗi ngày, Tết nghỉ mùng 1 – mùng 4.</span>
               </address>
-              <a
-                href="https://www.google.com/maps/search/?api=1&query=12%20K%E1%BB%B3%20%C4%90%E1%BB%93ng%2C%20Nhi%C3%AAu%20L%E1%BB%99c%2C%20TP.HCM"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="mt-5 inline-flex min-h-12 items-center rounded-full bg-red px-6 font-bold text-cream shadow-[0_3px_0_var(--may-red-dark)] transition hover:bg-red-dark"
-              >
-                Chỉ đường tới tiệm<span className="sr-only"> (mở Google Maps)</span>
-              </a>
+              <p className="mt-4 text-sm text-ink/60">Địa chỉ và số điện thoại chỉ để minh hoạ.</p>
             </div>
             <div className="lacquer relative mx-auto w-full max-w-md overflow-hidden rounded-[28px] border-2 border-gold-bright px-7 pt-14 pb-9 text-cream shadow-[0_24px_40px_-24px_rgb(92_14_10/0.8)]">
               <svg viewBox="0 0 400 70" preserveAspectRatio="none" className="absolute inset-x-0 top-0 h-16 w-full" aria-hidden="true">

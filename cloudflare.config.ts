@@ -1,4 +1,4 @@
-import { bindings, defineConfig } from 'cf/config';
+import { bindings, defineConfig, triggers } from 'cf/config';
 
 /**
  * Production deploy config for `cf deploy`. Keep in sync with wrangler.toml (local dev only):
@@ -25,6 +25,8 @@ export default defineConfig({
     assets: {
       runWorkerFirst: true,
     },
+    // 19:00 UTC = 02:00 in Vietnam: delete orders older than 30 days (purgeOldOrders in worker/retention.ts).
+    triggers: [triggers.scheduled({ schedule: '0 19 * * *' })],
     env: {
       // Before deploy: replace <team> with your Zero Trust team name (Zero Trust -> Settings -> Custom pages).
       AUTH_ISSUER: bindings.text('https://<team>.cloudflareaccess.com'),

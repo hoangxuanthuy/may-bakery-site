@@ -5,6 +5,7 @@ import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import type { Env } from '../worker/env.ts';
 
 const { default: app, isAdminPath } = await import('../worker/index.ts');
+const { purgeOldOrders, RETENTION_DAYS } = await import('../worker/retention.ts');
 
 const ORIGIN = 'https://may.example.com';
 
@@ -558,5 +559,40 @@ describe('worker: admin API with a valid token', () => {
     const init = await authed(postJson('{"status":"done"}'));
     const { res } = await call('/api/admin/preorders/999', { ...init, method: 'PATCH' }, stubs);
     assert.equal(res.status, 404);
+  });
+});
+
+describe('old orders are deleted after 30 days', () => {
+  const fakeDb = (changes: number) => {
+    const calls: { sql: string; args: unknown[] }[] = [];
+    const db = {
+      prepare: (sql: string) => ({
+        bind: (...args: unknown[]) => {
+          calls.push({ sql, args });
+          return { run: async () => ({ meta: { changes } }) };
+        },
+      }),
+    } as unknown as D1Database;
+    return { db, calls };
+  };
+
+  test('deletes rows placed before now minus 30 days and reports the count', async () => {
+    const { db, calls } = fakeDb(3);
+    const n = await purgeOldOrders(db, new Date('2027-03-10T19:00:00.000Z'));
+    assert.equal(RETENTION_DAYS, 30);
+    assert.equal(n, 3);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0].sql, /^DELETE FROM preorders WHERE created_at < \?$/);
+    assert.deepEqual(calls[0].args, ['2027-02-08T19:00:00.000Z']);
+  });
+
+  test('the daily cron runs the purge through waitUntil', async () => {
+    const { db, calls } = fakeDb(0);
+    const waits: Promise<unknown>[] = [];
+    const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException: () => {} } as unknown as ExecutionContext;
+    await app.scheduled!({ cron: '0 19 * * *', scheduledTime: Date.now(), noRetry() {} } as ScheduledController, { DB: db } as never, ctx);
+    await Promise.all(waits);
+    assert.equal(waits.length, 1);
+    assert.equal(calls.length, 1);
   });
 });

@@ -220,9 +220,8 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
             <dd className="font-semibold">{formatViDate(placed.pickupDate)}</dd>
           </dl>
           <p className="mt-6 text-[15px] leading-relaxed text-pretty text-ink/80">
-            <span className="block">Tiệm sẽ gọi xác nhận trong 24&nbsp;giờ.</span>
-            <span className="block">Bạn chụp lại mã đơn để tra cứu nhé.</span>
-            <span className="block">Thanh toán khi nhận hàng.</span>
+            <span className="block">Ở tiệm thật, tiệm sẽ gọi xác nhận trong 24&nbsp;giờ.</span>
+            <span className="block">Đây là trang mẫu nên sẽ không có cuộc gọi nào, đơn cũng không được giao.</span>
           </p>
           <button
             type="button"
@@ -433,8 +432,12 @@ export function PreorderForm({ box, onBoxChange }: { box: string; onBoxChange: (
                 aria-describedby={errors.consent ? 'consent-error' : undefined}
                 className="mt-0.5 size-5 shrink-0 accent-red"
               />
-              <span className="text-[15px] leading-relaxed">Tôi đồng ý để Tiệm bánh Mây gọi điện hoặc nhắn Zalo xác nhận đơn này.</span>
+              <span className="text-[15px] leading-relaxed">Tôi đồng ý để Tiệm bánh Mây gọi điện hoặc nhắn Zalo xác nhận đơn&nbsp;này.</span>
             </label>
+            <p className="mt-2 px-1 text-sm leading-relaxed text-pretty text-ink/65">
+              Đây là trang mẫu: đơn không được giao, không ai gọi lại. Tên, số điện thoại, địa chỉ chỉ dùng để hiện đơn trong trang quản trị và tự xoá sau
+              30&nbsp;ngày. Đừng nhập số điện thoại thật.
+            </p>
             <ErrorText id="consent-error" text={errors.consent} />
           </div>
         </Step>

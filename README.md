@@ -1,8 +1,10 @@
 # may-bakery-site: Tiệm bánh Mây, đặt trước hộp quà Tết 2027
 
-> **English summary.** A pre-order microsite for a small Vietnamese bakery's Lunar New Year gift boxes. One Cloudflare Worker (Hono) serves the React landing page, the order API (zod validation shared with the form, D1, rate limiting) and an admin page behind Cloudflare Access with Keycloak as the identity provider; the Worker verifies the Access JWT itself and fails closed. 167 unit tests run in CI. The rest of this README is in Vietnamese.
+> **English summary.** A pre-order microsite for a small Vietnamese bakery's Lunar New Year gift boxes. One Cloudflare Worker (Hono) serves the React landing page, the order API (zod validation shared with the form, D1, rate limiting) and an admin page behind Cloudflare Access with Keycloak as the identity provider; the Worker verifies the Access JWT itself and fails closed. 181 unit tests run in CI. It is a portfolio demo, not a real shop: the page says so, is kept out of search results, and orders are deleted after 30 days. The rest of this README is in Vietnamese.
 
 Microsite cho một tiệm bánh nhỏ: landing page Tết (làm cho điện thoại trước), form đặt trước hộp quà, và trang quản trị để chủ tiệm và quản lý xem, xử lý, xuất đơn. Toàn bộ chạy trên gói free của Cloudflare: **một Worker** phục vụ cả trang tĩnh lẫn API, dữ liệu ở **D1**, chống spam bằng **Rate Limiting binding**, `/admin` được bảo vệ bởi **Cloudflare Access + Keycloak** và Worker **tự verify JWT** của Access.
+
+Tiệm, sản phẩm, địa chỉ và số điện thoại đều giả định. Trang công khai ghi rõ là trang mẫu, có `noindex` để không lên kết quả tìm kiếm, và đơn tự xoá sau 30 ngày (xem [Quyết định bảo mật](#quyết-định-bảo-mật)).
 
 Đây là project luyện tập theo đề bài microsite của team (3 milestone, xem [Tiến độ](#tiến-độ)). Theme đăng nhập Keycloak của tiệm nằm ở repo theme nội bộ của team, ảnh chụp ở mục [M3](#tiến-độ).
 
@@ -184,6 +186,8 @@ Ràng buộc `CHECK` lặp lại luật enum và số của zod (`box`, `quantit
 | Mã đơn ngẫu nhiên, không suy ra từ `id` | Không đoán được mã đơn của người khác, không lộ số lượng đơn |
 | Không có secret trong repo | `.dev.vars`, `.env*` nằm trong `.gitignore`; file client Keycloak không chứa secret; secret khi deploy đặt bằng `cf`/dashboard |
 | Log không bao giờ chứa body hay token | Body có SĐT và địa chỉ khách; `onError` chỉ ghi method, path và thông điệp lỗi |
+| Đơn tự xoá sau 30 ngày: cron hằng ngày 19:00 UTC (02:00 giờ Việt Nam) chạy `purgeOldOrders` trong `worker/retention.ts` | Trang mẫu thì không giữ dữ liệu người lạ lâu hơn cần thiết; form nói rõ thời hạn này ngay dưới ô đồng ý |
+| Trang công khai báo rõ là trang mẫu (dải trên header, dòng dưới ô đồng ý), có `<meta name="robots" content="noindex, nofollow">`; số điện thoại không bấm gọi được, không có link bản đồ | Không để ai tưởng là tiệm thật rồi đặt hàng, gọi nhầm số của người khác hay tìm tới địa chỉ có thật |
 
 Hạn chế đã biết:
 
@@ -192,6 +196,8 @@ Hạn chế đã biết:
 - Rate limit theo IP; một khối IPv6 /64 đổi được nhiều địa chỉ. Đủ cho bài tập, khách thật nên thêm Turnstile.
 - Thiếu binding `PREORDER_LIMITER` thì Worker vẫn nhận đơn, chỉ là không giới hạn tốc độ: chống spam là lớp phụ, không phải cổng quyền như `/admin` (thiếu cấu hình admin thì `503`).
 - Ngày nhận chỉ kiểm trong khoảng 20/01–05/02/2027, chưa chặn ngày đã qua khi đang trong mùa.
+- Xoá theo ngày đặt, không theo ngày nhận: đơn đặt sớm có thể bị xoá trước ngày nhận. Đúng với trang mẫu; tiệm thật nên giữ tới khoảng 30 ngày sau ngày nhận.
+- Chạy thật cho một tiệm cần thêm: thông tin người bán, chính sách bảo vệ dữ liệu cá nhân (Luật 91/2025/QH15), và thông báo website bán hàng theo Luật Thương mại điện tử 122/2025/QH15.
 
 ## Biến môi trường và binding
 
@@ -219,6 +225,8 @@ npm run db:migrate:local         # tạo bảng trong D1 local
 npm run build                    # Vite build ra dist/
 npm run dev:worker               # wrangler dev, http://localhost:8787 (trang Tết, API, /admin)
 ```
+
+Chạy thử cron xoá đơn cũ: `npx wrangler dev --port 8787 --test-scheduled` rồi `curl "http://localhost:8787/__scheduled?cron=0+19+*+*+*"` (log in `purged old orders N`).
 
 Sửa giao diện có hot reload: chạy thêm `npm run dev:frontend` (http://localhost:5173). Vite proxy `/api` sang `:8787` và gắn header `Cf-Access-Jwt-Assertion` từ biến `DEV_ACCESS_TOKEN`.
 
@@ -251,9 +259,9 @@ Unit test trong `tests/` chạy bằng test runner có sẵn của Node (Node �
 | `tests/preorder.test.ts` | Schema đơn hàng: tên, SĐT, hộp, số lượng, ngày có thật và trong khoảng, địa chỉ khi giao, ghi chú, đồng ý |
 | `tests/admin-auth.test.ts` | `checkAdmin` với JWKS giả: thiếu cấu hình hoặc không tải được JWKS → 503; không token, token rác, sai audience/issuer, hết hạn, sai khoá, `kid` lạ, HS256, `alg: none`, thiếu email → 401; ngoài allow-list → 403; email hợp lệ không phân biệt hoa thường |
 | `tests/csv.test.ts` | Ô CSV: ngoặc kép, ký tự công thức ở mọi cột, BOM, CRLF, nhãn tiếng Việt |
-| `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON; `Idempotency-Key` (gửi lại → `200` đơn cũ, hai bản chạy đua, khoá sai dạng); admin có token thật: danh sách, CSV đặt tên theo ngày Việt Nam, đổi trạng thái, `409` khi tab cũ, id sai → `404`; đường dẫn có `..` sau khi giải mã |
+| `tests/worker.test.ts` | Gọi thẳng `app.fetch` với env giả (ASSETS, limiter, D1 stub): `isAdminPath` với đường dẫn mã hoá, `//`, chữ hoa, escape hỏng; cổng admin trả `401`/`503` kèm `no-store` + `noindex` và không chạm ASSETS; http→https; `404` JSON; `413`, `400`, `429` trước validate; tạo đơn `201`, bốc lại mã khi trùng, lỗi DB → `500` JSON; `Idempotency-Key` (gửi lại → `200` đơn cũ, hai bản chạy đua, khoá sai dạng); admin có token thật: danh sách, CSV đặt tên theo ngày Việt Nam, đổi trạng thái, `409` khi tab cũ, id sai → `404`; đường dẫn có `..` sau khi giải mã; cron xoá đơn quá 30 ngày (mốc thời gian đúng, chạy qua `waitUntil`) |
 
-Hiện có 179 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
+Hiện có 181 test, chạy dưới 1 giây. Ngoài unit test, cả ba milestone đã kiểm end-to-end ở local bằng bộ kiểm thử chấp nhận của team (trình duyệt thật + Keycloak thật): đạt toàn bộ.
 
 
 ## Deploy
@@ -318,6 +326,7 @@ may-bakery-site/
 │   ├── admin-auth.ts          # verify JWT (jose), allow-list, 401/403/503
 │   ├── csv.ts                 # xuất CSV có BOM, chống CSV injection
 │   ├── denied-page.ts         # trang báo 401/403/503 cho trình duyệt
+│   ├── retention.ts           # xoá đơn quá 30 ngày (cron hằng ngày)
 │   └── env.ts                 # kiểu binding và biến môi trường
 ├── migrations/                # SQL cho D1
 ├── tests/                     # unit test (node --test)

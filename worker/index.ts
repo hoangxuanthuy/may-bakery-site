@@ -3,7 +3,8 @@ import { boxById, fieldErrorsFrom, preorderSchema, STATUS_LABEL, statusSchema, t
 import { requireAdmin } from './admin-auth';
 import { preordersCsv } from './csv';
 import { deniedPage } from './denied-page';
-import type { AppBindings } from './env';
+import { purgeOldOrders } from './retention';
+import type { AppBindings, Env } from './env';
 
 /**
  * Tiệm bánh Mây: one Worker serves the Tết page, the order API and the admin.
@@ -329,4 +330,10 @@ app.onError((err, c) => {
   return c.json({ error: 'Có lỗi xảy ra, vui lòng thử lại.' }, 500);
 });
 
-export default app;
+export default {
+  fetch: app.fetch,
+  // Daily cron (02:00 Vietnam time), see cloudflare.config.ts / wrangler.toml.
+  async scheduled(_controller, env, ctx) {
+    ctx.waitUntil(purgeOldOrders(env.DB).then((n) => console.log('purged old orders', n)));
+  },
+} satisfies ExportedHandler<Env>;

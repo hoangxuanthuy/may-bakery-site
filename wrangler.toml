@@ -19,6 +19,10 @@ AUTH_JWKS_URL = "http://localhost:58080/realms/training/protocol/openid-connect/
 AUTH_AUDIENCE = "may-thuy-admin"
 ADMIN_EMAILS = "quanly@example.com"
 
+[triggers]
+# 19:00 UTC = 02:00 in Vietnam: delete orders older than 30 days (purgeOldOrders in worker/retention.ts).
+crons = ["0 19 * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "may-bakery-db"
